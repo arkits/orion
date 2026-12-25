@@ -18,6 +18,7 @@ export type Action =
   | 'fire'
   | 'altFire'
   | 'missile'
+  | 'decoy'
   | 'tool'
   | 'nextTarget'
   | 'nearestHostile'
@@ -52,6 +53,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   fire: ['Mouse0'],
   altFire: ['Mouse2'],
   missile: ['KeyG'],
+  decoy: ['KeyZ'],
   tool: ['Digit1'],
   nextTarget: ['KeyT'],
   nearestHostile: ['KeyH'],
@@ -85,6 +87,7 @@ export const ACTION_NAMES: Record<Action, string> = {
   fire: 'Fire',
   altFire: 'Hold to look around / zoom',
   missile: 'Launch missile',
+  decoy: 'Drop decoys',
   tool: 'Guns or mining laser',
   nextTarget: 'Target ahead',
   nearestHostile: 'Nearest hostile',
@@ -114,6 +117,49 @@ const LABELS: Record<string, string> = {
 export const keyLabel = (code: string | undefined): string =>
   !code ? '--' : (LABELS[code] ?? code.replace(/^Key|^Digit/, '').replace(/^Arrow/, ''));
 
+/** What each button does, alone and with the left bumper held. Numbers follow the standard mapping. */
+const PAD: readonly (readonly [number, readonly Action[]])[] = [
+  [0, ['strafeUp', 'jump']],
+  [1, ['strafeDown']],
+  [2, ['interact']],
+  [3, ['cruise']],
+  [5, ['missile']],
+  [6, ['boost']],
+  [7, ['fire']],
+  [8, ['map']],
+  [9, ['pause']],
+  [10, ['stop']],
+  [11, ['camera']],
+  [12, ['fold']],
+  [13, ['autoland']],
+  [14, ['tool']],
+  [15, ['nearestHostile']],
+];
+const PAD_SHIFT: readonly (readonly [number, readonly Action[]])[] = [
+  [0, ['gear']],
+  [1, ['leaveSeat']],
+  [2, ['lights']],
+  [3, ['decouple']],
+  [5, ['decoy']],
+  [6, ['boost']],
+  [7, ['fire']],
+  [8, ['journal']],
+  [9, ['pause']],
+  [11, ['freelook']],
+  [12, ['altFire']],
+  [15, ['nextTarget']],
+];
+const PAD_NAMES =
+  'A,B,X,Y,LB,RB,LT,RT,View,Menu,L3,R3,D-pad up,D-pad down,D-pad left,D-pad right'.split(',');
+
+/** The pad button for an action, such as `LB + RB`; null when it has none. */
+export function padLabel(action: Action): string | null {
+  const plain = PAD.find(([, a]) => a.includes(action));
+  if (plain) return PAD_NAMES[plain[0]]!;
+  const shifted = PAD_SHIFT.find(([, a]) => a.includes(action));
+  return shifted ? `LB + ${PAD_NAMES[shifted[0]]}` : null;
+}
+
 /** Keyboard, mouse and gamepad behind one set of actions. */
 export class Input {
   bindings: Bindings;
@@ -124,12 +170,17 @@ export class Input {
   /** False while a menu owns the keyboard. */
   enabled = false;
   locked = false;
+  /** True while the pad was the last thing touched. */
+  onPad = false;
   onUnlock: (() => void) | null = null;
   private readonly held = new Set<string>();
   private readonly pressed = new Set<string>();
   private pad: Gamepad | null = null;
   private padHeld = new Set<Action>();
   private padPressed = new Set<Action>();
+  /** Buttons that were down when a menu closed; they count again once released. */
+  private padStale = new Set<number>();
+  private padShift = false;
 
   constructor(
     private readonly element: HTMLElement,
@@ -139,6 +190,7 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       if (!this.enabled) return;
       if (e.code === 'Tab' || e.code === 'AltLeft' || e.code === 'Space') e.preventDefault();
+      this.onPad = false;
       if (!e.repeat) this.press(e.code);
     });
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
@@ -149,6 +201,7 @@ export class Input {
     window.addEventListener('mouseup', (e) => this.held.delete(`Mouse${e.button}`));
     window.addEventListener('mousemove', (e) => {
       if (!this.enabled || !this.locked) return;
+      if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) this.onPad = false;
       this.dx += e.movementX;
       this.dy += e.movementY;
     });
@@ -210,34 +263,49 @@ export class Input {
 
   /** Sticks after a dead zone: left x, left y, right x, right y. */
   get sticks(): [number, number, number, number] {
+    const [lx, ly, rx, ry] = this.rawSticks;
+    return [this.padShift ? 0 : lx, ly, rx, ry];
+  }
+
+  /** Roll from the left stick while the left bumper is held, positive to the right. */
+  get padRoll(): number {
+    return this.padShift ? this.rawSticks[0] : 0;
+  }
+
+  private get rawSticks(): [number, number, number, number] {
     const f = (v = 0) => (Math.abs(v) < 0.14 ? 0 : (v - Math.sign(v) * 0.14) / 0.86);
     const a = this.enabled ? this.pad?.axes : undefined;
     return [f(a?.[0]), f(a?.[1]), f(a?.[2]), f(a?.[3])];
+  }
+
+  /** The key or button to show for an action, whichever the player is using. */
+  label(action: Action): string {
+    return (this.onPad && padLabel(action)) || keyLabel(this.bindings[action][0]);
+  }
+
+  /** Shakes the pad, if it can. Strengths run 0..1. */
+  rumble(strong: number, weak: number, ms: number): void {
+    if (!this.onPad) return;
+    void this.pad?.vibrationActuator
+      ?.playEffect('dual-rumble', {
+        duration: ms,
+        strongMagnitude: Math.min(1, strong),
+        weakMagnitude: Math.min(1, weak),
+      })
+      .catch(() => {});
   }
 
   poll(): void {
     this.pad =
       navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard') ?? null;
     const now = new Set<Action>();
-    const map: [number, Action][] = [
-      [7, 'fire'],
-      [6, 'boost'],
-      [0, 'jump'],
-      [1, 'stop'],
-      [2, 'interact'],
-      [3, 'cruise'],
-      [4, 'rollLeft'],
-      [5, 'rollRight'],
-      [8, 'map'],
-      [9, 'pause'],
-      [10, 'decouple'],
-      [11, 'camera'],
-      [12, 'fold'],
-      [13, 'gear'],
-      [14, 'tool'],
-      [15, 'nearestHostile'],
-    ];
-    for (const [i, action] of map) if (this.pad?.buttons[i]?.pressed) now.add(action);
+    const buttons = this.pad?.buttons;
+    this.padShift = !!buttons?.[4]?.pressed;
+    for (const [i, actions] of this.padShift ? PAD_SHIFT : PAD) {
+      if (!buttons?.[i]?.pressed) this.padStale.delete(i);
+      else if (!this.padStale.has(i)) for (const a of actions) now.add(a);
+    }
+    if (now.size || this.rawSticks.some((v) => Math.abs(v) > 0.3)) this.onPad = true;
     this.padPressed = new Set([...now].filter((a) => !this.padHeld.has(a)));
     this.padHeld = now;
   }
@@ -251,5 +319,8 @@ export class Input {
   clear(): void {
     this.held.clear();
     this.pressed.clear();
+    this.padHeld.clear();
+    this.padPressed.clear();
+    this.pad?.buttons.forEach((b, i) => b.pressed && this.padStale.add(i));
   }
 }

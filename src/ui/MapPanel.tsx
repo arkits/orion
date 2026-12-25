@@ -33,10 +33,12 @@ export function MapPanel({ game, onClose }: { game: Game; onClose: () => void })
 
   useEffect(() => {
     const quiet = map.listen(redraw);
+    game.steerMap(map);
     const giveBack = game.takeScreen((dt) => map.frame(dt));
     return () => {
       quiet();
       giveBack();
+      game.steerMap(null);
       map.dispose();
     };
   }, [game, map]);
@@ -101,7 +103,9 @@ export function MapPanel({ game, onClose }: { game: Game; onClose: () => void })
         <PlaceInfo game={game} map={map} nav={map.nav} onClose={onClose} />
       ) : null}
       <p className="maphelp">
-        Drag to turn, right-drag to move, wheel to zoom, double-click to go closer
+        {game.input.onPad
+          ? 'Right stick turns, triggers zoom'
+          : 'Drag to turn, right-drag to move, wheel to zoom, double-click to go closer'}
       </p>
     </div>
   );

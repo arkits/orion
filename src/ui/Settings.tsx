@@ -3,6 +3,7 @@ import {
   ACTION_NAMES,
   DEFAULT_BINDINGS,
   keyLabel,
+  padLabel,
   type Action,
   type Bindings,
 } from '../core/input.ts';
@@ -332,8 +333,17 @@ const GROUPS: [string, Action[]][] = [
     ],
   ],
   ['Travel', ['cruise', 'fold', 'gear', 'autoland', 'map']],
-  ['Combat and mining', ['fire', 'altFire', 'missile', 'tool', 'nextTarget', 'nearestHostile']],
+  [
+    'Combat and mining',
+    ['fire', 'altFire', 'missile', 'decoy', 'tool', 'nextTarget', 'nearestHostile'],
+  ],
   ['Pilot', ['camera', 'freelook', 'lights', 'interact', 'leaveSeat', 'jump', 'journal', 'pause']],
+];
+
+const PAD_HELP: Action[] = [
+  ...(['strafeUp', 'strafeDown', 'boost', 'stop', 'cruise', 'fold', 'autoland', 'gear'] as const),
+  ...(['fire', 'missile', 'decoy', 'tool', 'nearestHostile', 'nextTarget'] as const),
+  ...(['interact', 'leaveSeat', 'camera', 'lights', 'map', 'journal', 'pause'] as const),
 ];
 
 /** Every binding, each one a button that listens for the next key. */
@@ -387,9 +397,15 @@ export function Controls({ game }: { game: Game }) {
       <section>
         <h3>Gamepad</h3>
         <p>
-          Standard pads work as they are: left stick strafes and sets throttle, right stick steers,
-          right trigger fires, left trigger boosts.
+          Standard pads work as they are, menus included. The left stick strafes and sets throttle,
+          the right stick steers. Hold LB and the left stick rolls instead.
         </p>
+        {PAD_HELP.map((a) => (
+          <div key={a} className="binding">
+            <span>{ACTION_NAMES[a]}</span>
+            <kbd>{padLabel(a)}</kbd>
+          </div>
+        ))}
         <button
           type="button"
           className="plain"

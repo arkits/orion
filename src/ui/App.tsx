@@ -11,11 +11,13 @@ import { MapPanel } from './MapPanel.tsx';
 import { PortPanel } from './Port.tsx';
 import { Sequencer } from './Sequencer.tsx';
 import { Controls, SettingsPanel } from './Settings.tsx';
+import { usePadMenus } from './pad.ts';
 import { ui, useUi } from './store.ts';
 
 export function App({ game }: { game: Game | null }) {
   const { screen, panel, error } = useUi();
   useClicks(game);
+  usePadMenus(game);
   useEffect(() => {
     if (!game) return;
     const key = (e: KeyboardEvent) => {
@@ -129,7 +131,7 @@ function MainMenu({ game }: { game: Game }) {
             <button type="submit" className="big">
               Start flying
             </button>
-            <button type="button" className="plain" onClick={() => setAsking(false)}>
+            <button type="button" className="plain" data-back onClick={() => setAsking(false)}>
               Back
             </button>
           </div>
@@ -242,8 +244,10 @@ function Credits({ onClose }: { onClose: () => void }) {
           <dd>Approximate Keplerian elements, JPL Solar System Dynamics.</dd>
           <dt>Ships, station and settlements</dt>
           <dd>Modelled in Blender by GPT 6.3 Astra.</dd>
-          <dt>Music and sound</dt>
+          <dt>Music</dt>
           <dd>Synthesised from code written for this game.</dd>
+          <dt>Sound effects and ship voice</dt>
+          <dd>Generated with ElevenLabs, then cut and mixed for the game.</dd>
           <dt>Typefaces</dt>
           <dd>Anybody by Tyler Finck and Martian Mono by Evil Martians, SIL Open Font License.</dd>
           <dt>Built with</dt>

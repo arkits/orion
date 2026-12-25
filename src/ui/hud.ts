@@ -1,9 +1,9 @@
 import { Quaternion, Vector3 } from 'three';
-import { keyLabel, type Action } from '../core/input.ts';
+import type { Action } from '../core/input.ts';
 import { clamp, formatCredits, formatDistance, formatSpeed, saturate } from '../core/math.ts';
-import { Combat } from '../game/combat.ts';
+import { Combat, DECOY_RANGE } from '../game/combat.ts';
 import { ORE_COLORS, ORE_NAMES } from '../game/data.ts';
-import type { Game } from '../game/game.ts';
+import { DECOYS, type Game } from '../game/game.ts';
 import { cargoSpace, cargoUsed, freightUsed } from '../game/save.ts';
 import { ui } from './store.ts';
 import { C, display, mono } from './theme.ts';
@@ -46,15 +46,36 @@ export class Hud {
     if (!this.begin(game.settings.hudScale)) return;
     if (state.screen !== 'play' || state.panel) return;
     if (game.mode === 'dead') return;
+    this.shade();
     if (game.mode === 'seat') this.flight();
     else this.foot();
     this.notices();
     this.objective();
     this.prompt();
-    if (!game.input.locked) this.clickHint();
+    if (!game.input.locked && !game.input.onPad) this.clickHint();
   }
 
   // ------------------------------------------------------------- primitives
+
+  /** Darkens the edges the readouts sit on. Unseen in space, needed over snow and cloud. */
+  private shade(): void {
+    const { c, w, h, u } = this;
+    const low = 210 * u;
+    const g = c.createLinearGradient(0, h - low, 0, h);
+    g.addColorStop(0, 'rgba(6,5,8,0)');
+    g.addColorStop(1, 'rgba(6,5,8,0.5)');
+    c.fillStyle = g;
+    c.fillRect(0, h - low, w, low);
+    for (const x of [0, w]) {
+      const r = 430 * u;
+      const t = c.createRadialGradient(x, 0, 0, x, 0, r);
+      t.addColorStop(0, 'rgba(6,5,8,0.62)');
+      t.addColorStop(0.45, 'rgba(6,5,8,0.4)');
+      t.addColorStop(1, 'rgba(6,5,8,0)');
+      c.fillStyle = t;
+      c.fillRect(x ? w - r : 0, 0, r, r);
+    }
+  }
 
   private text(
     s: string,
@@ -65,8 +86,8 @@ export class Hud {
   ): void {
     const c = this.c;
     c.textAlign = align;
-    c.lineWidth = 3 * this.u;
-    c.strokeStyle = 'rgba(6,5,8,0.5)';
+    c.lineWidth = 3.4 * this.u;
+    c.strokeStyle = 'rgba(6,5,8,0.72)';
     c.lineJoin = 'round';
     c.strokeText(s, x, y);
     c.fillStyle = color;
@@ -90,8 +111,8 @@ export class Hud {
     const lit = value * n;
     for (let i = 0; i < n; i++) {
       const cx = x + i * (cw + gap);
-      c.fillStyle = 'rgba(8,7,10,0.5)';
-      c.fillRect(cx, y, cw, h);
+      c.fillStyle = 'rgba(8,7,10,0.62)';
+      c.fillRect(cx - 1, y - 1, cw + 2, h + 2);
       const f = clamp(lit - i, 0, 1);
       if (f > 0.02) {
         c.fillStyle = color;
@@ -141,7 +162,7 @@ export class Hud {
   }
 
   private key(action: Action): string {
-    return keyLabel(this.game.input.bindings[action][0]);
+    return this.game.input.label(action);
   }
 
   // ------------------------------------------------------------------ flight
@@ -370,6 +391,27 @@ export class Hud {
         c.lineWidth = 1;
         c.stroke();
       }
+    }
+    // One spark per decoy charge, the next one filling up.
+    for (let i = 0; i < DECOYS; i++) {
+      const at = left + (n * 17 + 14 + i * 16) * u;
+      const y = base - 64 * u;
+      const full = clamp(g.decoys - i, 0, 1);
+      c.beginPath();
+      for (const [dx, dy] of [
+        [0, -7],
+        [5, 0],
+        [0, 7],
+        [-5, 0],
+      ] as const)
+        c.lineTo(at + dx * u, y + dy * u);
+      c.closePath();
+      c.strokeStyle = C.faint;
+      c.lineWidth = 1;
+      c.stroke();
+      if (full < 0.05) continue;
+      c.fillStyle = full >= 1 ? C.amber : C.faint;
+      c.fill();
     }
     const used = cargoUsed(g.ship) + freightUsed(g.profile);
     mono(c, 11 * u, 500);
@@ -649,27 +691,15 @@ export class Hud {
       }
       c.stroke();
       if (!locked) continue;
+      // Clear of the lock ring.
+      const side = q.x + size * 1.25 + 20 * u;
       display(c, 17 * u, 800, 'ultra-condensed');
-      this.text(n.name, q.x + size + 9 * u, q.y - size + 12 * u, C.bone);
+      this.text(n.name, side, q.y - size + 12 * u, C.bone);
       mono(c, 11 * u, 500);
-      this.text(formatDistance(d), q.x + size + 9 * u, q.y - size + 28 * u, C.dim);
+      this.text(formatDistance(d), side, q.y - size + 28 * u, C.dim);
       const bw = 92 * u;
-      this.steps(
-        q.x + size + 9 * u,
-        q.y - size + 36 * u,
-        bw,
-        5 * u,
-        n.craft.shield / n.craft.maxShield,
-        C.ice,
-      );
-      this.steps(
-        q.x + size + 9 * u,
-        q.y - size + 44 * u,
-        bw,
-        5 * u,
-        n.craft.hull / n.craft.maxHull,
-        C.bone,
-      );
+      this.steps(side, q.y - size + 36 * u, bw, 5 * u, n.craft.shield / n.craft.maxShield, C.ice);
+      this.steps(side, q.y - size + 44 * u, bw, 5 * u, n.craft.hull / n.craft.maxHull, C.bone);
       if (hostile && d < 3200) {
         const lead = this.project(
           Combat.lead(from, g.craft.vel, n.craft.pos, n.craft.vel),
@@ -703,6 +733,7 @@ export class Hud {
         }
       }
     }
+    if (g.threat) this.inbound(g.threat.pos);
     for (const item of g.pickups) {
       const q = this.project(item.pos, p);
       if (q.z < 0) continue;
@@ -715,6 +746,33 @@ export class Hud {
         C.amber,
       );
     }
+  }
+
+  /** The missile coming in: where it is, how far, and what to press. */
+  private inbound(at: Vector3): void {
+    const { c, u, w, h, game: g } = this;
+    const d = at.distanceTo(g.craft.pos);
+    const near = d < DECOY_RANGE;
+    const q = this.project(at, new Vector3());
+    if (this.edge(q)) this.arrow(q.x, q.y, C.red);
+    else {
+      c.strokeStyle = C.red;
+      c.lineWidth = 2 * u;
+      c.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / 3 + g.time * 3;
+        c.moveTo(q.x + Math.cos(a) * 10 * u, q.y + Math.sin(a) * 10 * u);
+        c.lineTo(q.x + Math.cos(a) * 19 * u, q.y + Math.sin(a) * 19 * u);
+      }
+      c.stroke();
+    }
+    // Steady once a decoy would work, blinking until then.
+    if (!near && g.time % 0.5 > 0.32) return;
+    display(c, 26 * u, 800, 'ultra-condensed');
+    this.text(`Missile ${formatDistance(d)}`, w / 2, h * 0.3, C.red, 'center');
+    mono(c, 12 * u, 600);
+    const ask = g.decoys < 1 ? 'Decoys reloading: break away' : `Decoys  ${this.key('decoy')}`;
+    this.text(near ? ask : 'Let it close in', w / 2, h * 0.3 + 20 * u, C.bone, 'center');
   }
 
   private behindBody(at: Vector3, centre: Vector3, radius: number): boolean {

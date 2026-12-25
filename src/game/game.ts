@@ -11,7 +11,7 @@ import { makeCloudNoise, makeGround } from '../render/resources.ts';
 import { saveSettings, type Settings } from '../settings.ts';
 import { ui, type Panel } from '../ui/store.ts';
 import { Models } from './assets.ts';
-import { Combat, lookAlong, type Npc, type Pickup } from './combat.ts';
+import { Combat, DECOY_RANGE, lookAlong, type Missile, type Npc, type Pickup } from './combat.ts';
 import { Craft, idleControls, type Controls } from './craft.ts';
 import {
   COMMODITIES,
@@ -61,6 +61,15 @@ const LAMPS = 8;
 const FORWARD = new Vector3(0, 0, -1);
 const now = () => Date.now() / 1000;
 
+interface MapHandle {
+  drag(dx: number, dy: number, pan: boolean): void;
+  wheel(dy: number): void;
+}
+
+/** Decoy charges carried, and seconds to reload one. */
+export const DECOYS = 2;
+const DECOY_RELOAD = 9;
+
 /** Everything that happens while the game runs. The interface reads its public fields. */
 export class Game {
   mode: Mode = 'menu';
@@ -82,6 +91,12 @@ export class Game {
   destination: StarRef | null = null;
   lock: Npc | null = null;
   lockOn = 0;
+  /** Decoy charges, with a part for the one reloading. */
+  decoys = DECOYS;
+  /** The missile closest to the ship, if one is chasing it. */
+  threat: Missile | null = null;
+  private alarm = 0;
+  private lastKill = -9;
   spool = 0;
   spoolKind: 'fold' | 'jump' | null = null;
   fold: Fold | null = null;
@@ -115,6 +130,11 @@ export class Game {
   drawHud: ((game: Game, dt: number) => void) | null = null;
   /** Set while the star map draws instead of the world. */
   overlay: ((dt: number) => void) | null = null;
+  /** The star map while it is open, for the pad to steer. */
+  map: MapHandle | null = null;
+  steerMap(map: MapHandle | null): void {
+    this.map = map;
+  }
 
   private readonly lamps: PointLight[] = [];
   private readonly headlight = new SpotLight(0xf4f8ff, 0, 900, 0.5, 0.6, 1.6);
@@ -188,6 +208,7 @@ export class Game {
           const sound = player ? (this.spec.id === 'mintaka' ? 'gun' : 'gunHeavy') : 'enemyGun';
           this.hear(sound, at, 1600, 0.8);
         },
+        launched: (at) => this.hear('missile', at, 5000, 0.8),
         boom: (at, size) => this.hear('boom', at, 9000, clamp(size / 7, 0.5, 1.3)),
         struck: () => {
           this.hitMarker = 0.18;
@@ -697,7 +718,7 @@ export class Game {
     const [lx, ly, rx, ry] = i.sticks;
     k.yaw = clamp(-curve(this.stick.x) - rx, -1, 1);
     k.pitch = clamp(-curve(this.stick.y) - ry * flip, -1, 1);
-    k.roll = i.axis('rollLeft', 'rollRight');
+    k.roll = clamp(i.axis('rollLeft', 'rollRight') - i.padRoll, -1, 1);
     k.x = clamp(i.axis('strafeRight', 'strafeLeft') + lx, -1, 1);
     k.y = i.axis('strafeUp', 'strafeDown');
     const step = i.axis('throttleUp', 'throttleDown') - ly;
@@ -751,6 +772,7 @@ export class Game {
     else this.rig.aim(null, null, 0);
     this.updateSpool(dt);
     this.updateLock(dt);
+    this.defend(dt);
   }
 
   toggleCruise(): void {
@@ -1236,8 +1258,34 @@ export class Game {
     this.lockOn = clamp(this.lockOn + (ok ? dt / 1.5 : -dt * 1.5), 0, 1);
     if (was < 1 && this.lockOn >= 1) {
       this.audio.play('locked', 0.8);
-      this.audio.say('targetLocked');
+      if (this.time - this.lastKill > 2) this.audio.say('targetLocked');
     }
+  }
+
+  /** Decoy charges, and the alarm that asks for them. */
+  private defend(dt: number): void {
+    const { craft: c, input: i } = this;
+    this.decoys = Math.min(DECOYS, this.decoys + dt / DECOY_RELOAD);
+    this.threat = this.combat.inbound(c);
+    if (this.threat) {
+      const d = this.threat.pos.distanceTo(c.pos);
+      this.alarm -= dt;
+      if (this.alarm <= 0) {
+        this.audio.play('incoming', 0.75);
+        // The beeps close up as it does.
+        this.alarm = clamp(d / 2600, 0.16, 0.9);
+      }
+      this.audio.say('missileInbound', true);
+    } else this.alarm = 0;
+    if (!i.hit('decoy') || c.landed) return;
+    if (this.decoys < 1) return this.notice('Decoys reloading', 'warn', 1.6);
+    this.decoys--;
+    const near = this.threat;
+    const fooled = this.combat.release(c, 0.92);
+    this.audio.play('decoy', 0.9);
+    if (fooled) this.notice('Missile decoyed', 'good', 2.5);
+    else if (near && near.pos.distanceTo(c.pos) > DECOY_RANGE)
+      this.notice('Too early: let it come closer', 'warn', 2.5);
   }
 
   // ----------------------------------------------------------------- weapons
@@ -1288,6 +1336,8 @@ export class Game {
         aim.sub(muzzle).normalize(),
         spec.damage * upgradeFactor(ship, 'guns'),
         gunColor(spec.id),
+        // From the seat the guns are an arm's length away.
+        this.chase ? 1.1 : 0.3,
       );
       this.gunTimer = 1 / spec.fireRate;
       c.heat += 0.062 * (7 / spec.fireRate) * 0.9;
@@ -1370,6 +1420,7 @@ export class Game {
 
   private onHit(damage: number, from: Vector3, hull: boolean): void {
     this.shake = Math.min(1.2, this.shake + damage * 0.03);
+    this.input.rumble(hull ? 0.9 : 0.35, 0.6, 60 + damage * 4);
     this.hurt.push({ dir: from.clone().sub(this.craft.pos).normalize(), at: this.time });
     if (this.hurt.length > 6) this.hurt.shift();
     this.audio.play(hull ? 'hullHit' : 'shieldHit', 0.8, this.panTo(from));
@@ -1381,6 +1432,7 @@ export class Game {
   private onKill(npc: Npc, mine: boolean): void {
     if (this.lock === npc) this.lock = null;
     if (!mine || npc.stance !== 'hostile') return;
+    this.lastKill = this.time;
     const p = this.profile;
     p.stats.kills++;
     this.earn(npc.bounty);

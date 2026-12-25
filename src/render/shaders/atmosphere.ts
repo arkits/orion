@@ -275,17 +275,19 @@ float cloudDensity(vec3 dir, float h, float lod) {
   // The noise is 64 texels a side; lod counts from the largest tile, 21 km.
   vec3 p = dir * (uRadius + h) / 21000.0 + uCloudSeed + vec3(uTime * 0.00018, 0.0, 0.0);
   float base = textureLod(tCloudNoise, p, max(0.0, lod)).r;
-  float d = cover * profile - (1.0 - base) * 0.46;
+  // A sky that is overcast all round is a smooth deck, not heaps.
+  float heap = 1.0 - 0.72 * smoothstep(0.75, 0.95, uCloudCoverage);
+  float d = cover * profile - (1.0 - base) * 0.46 * heap;
   if (d <= 0.0) return d - 0.12;
   // Heaps a kilometre across, and smaller ones on their backs.
   vec3 q = p * 2.4 + base * 0.12;
-  d -= (1.0 - textureLod(tCloudNoise, q, max(0.0, lod + 1.3)).g) * 0.46;
+  d -= (1.0 - textureLod(tCloudNoise, q, max(0.0, lod + 1.3)).g) * 0.46 * heap;
   if (d > 0.0) {
     float e = lod < 2.5 ? textureLod(tCloudNoise, q * 3.9 + vec3(0.0, uTime * 0.0004, 0.0), max(0.0, lod + 3.2)).g : 0.55;
     float w = lod < 0.0 ? textureLod(tCloudNoise, q * 15.0 + e * 0.4, max(0.0, lod + 5.2)).b : 0.55;
     e = e * 0.68 + w * 0.32;
     // Billows on top, torn wisps underneath.
-    d -= mix(e, 1.0 - e, smoothstep(0.05, 0.3, y)) * 0.3 * (1.0 - 0.6 * smoothstep(0.1, 0.5, d));
+    d -= mix(e, 1.0 - e, smoothstep(0.05, 0.3, y)) * 0.3 * heap * (1.0 - 0.6 * smoothstep(0.1, 0.5, d));
   }
   return min(d * 4.5, 1.0);
 }
@@ -372,6 +374,14 @@ void main() {
           vec3 sky = skyIrradiance(ms) * uSunLight * (0.28 + 0.5 * y) / PI * 1.3;
           float clear = exp(-ext * dt);
           vec3 source = (sun + sky) * uCloudColor;
+          if (uCloudCoverage > 0.8) {
+            // Long pale and dark streaks, dragged round the planet by the wind.
+            vec3 w = uToBody * up + uCloudSeed;
+            vec3 bent = w * vec3(0.7, 2.6, 0.7) + 0.3 * textureLod(tCloudNoise, w * 0.8, 1.0).a;
+            float streak = textureLod(tCloudNoise, bent, max(0.0, lod - 5.0)).a * 0.7
+              + textureLod(tCloudNoise, bent * 3.7, max(0.0, lod - 3.0)).a * 0.3;
+            source *= mix(vec3(0.5, 0.42, 0.34), vec3(1.12, 1.14, 1.2), smoothstep(0.3, 0.7, streak));
+          }
           cloudLight += source * cloudClear * (1.0 - clear);
           weight += cloudClear * (1.0 - clear);
           sumT += t * cloudClear * (1.0 - clear);

@@ -43,6 +43,11 @@
       "takes": ["missile.0", "missile.1", "missile.3"],
       "eq": [[1500, 3, 0.8]]
     },
+    "decoy": {
+      "level": -13,
+      "max": 2.6,
+      "takes": ["decoy.0"]
+    },
     "overheat": {
       "level": -17,
       "max": 2.2,
@@ -702,6 +707,10 @@
     "gun_light.2": {
       "prompt": "Light sci-fi repeater cannon, one single shot, sharp crack with a punchy low thump, dry",
       "generation": "P6jwHDzcX7uG8MuxyahK"
+    },
+    "decoy.0": {
+      "prompt": "Fighter jet releasing a burst of decoy flares, five quick muffled pops in fast succession, then a short magnesium fizz and hiss trailing off",
+      "generation": "c5O5AZbav31DJ6ihN5PI"
     }
   }
 }

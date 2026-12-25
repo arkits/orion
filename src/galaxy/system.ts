@@ -350,7 +350,7 @@ function customise(body: Body, id: string): void {
         rayleigh: [9e-6, 7.5e-6, 4e-6],
         rayleighScale: 15900,
         mie: 3.2e-5,
-        mieScale: 9000,
+        mieScale: 13000,
         mieColor: [1, 0.86, 0.6],
         mieG: 0.7,
         absorb: [0, 1e-6, 6e-6],
@@ -358,9 +358,9 @@ function customise(body: Body, id: string): void {
       };
       body.clouds = {
         coverage: 0.97,
-        bottom: 47000,
-        top: 62000,
-        color: [0.98, 0.88, 0.66],
+        bottom: 42000,
+        top: 56000,
+        color: [0.8, 0.63, 0.37],
         banding: 0.9,
       };
       break;

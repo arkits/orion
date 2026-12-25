@@ -24,6 +24,17 @@ export interface Missile {
   from: Craft;
   life: number;
   damage: number;
+  /** Turn rate in rad/s and top speed in m/s. */
+  turn: number;
+  top: number;
+  /** The decoy that fooled it. */
+  fooled: Decoy | null;
+}
+
+export interface Decoy {
+  pos: Vector3;
+  vel: Vector3;
+  life: number;
 }
 
 export interface Pickup {
@@ -53,15 +64,23 @@ export interface Npc {
   skill: number;
   bounty: number;
   weave: number;
+  /** Left on the rails, and seconds until it dares the next one. */
+  missiles: number;
+  reload: number;
+  decoys: number;
 }
 
 export const BOLT_SPEED = 1500;
 const PIRATE: [number, number, number] = [6, 0.5, 1.8];
+/** Decoys only fool a missile this close, in metres. */
+export const DECOY_RANGE = 1800;
 
 export interface CombatEvents {
   playerHit(damage: number, from: Vector3, hull: boolean): void;
   killed(npc: Npc, byPlayer: boolean): void;
   fired(at: Vector3, player: boolean): void;
+  /** A raider let a missile go at the player. */
+  launched(at: Vector3): void;
   boom(at: Vector3, size: number): void;
   /** A bolt from the player struck something. */
   struck(npc: Npc): void;
@@ -73,6 +92,7 @@ let nextId = 1;
 export class Combat {
   readonly bolts: Bolt[] = [];
   readonly missiles: Missile[] = [];
+  readonly decoys: Decoy[] = [];
   readonly npcs: Npc[] = [];
   private readonly rng = new Rng(Date.now() & 0xffffff);
 
@@ -113,6 +133,9 @@ export class Combat {
       route: [toward.clone()],
       skill: clamp(0.32 + level * 0.12, 0, 1),
       bounty: 380 + level * 260,
+      missiles: level > 0 && this.rng.chance(0.3 + level * 0.15) ? 1 + Math.floor(level / 3) : 0,
+      reload: this.rng.range(4, 9),
+      decoys: level > 2 ? 1 : 0,
     });
   }
 
@@ -155,6 +178,9 @@ export class Combat {
       cooldown: this.rng.range(0.5, 2),
       burst: 0,
       weave: this.rng.range(0, 6.28),
+      missiles: 0,
+      reload: 0,
+      decoys: 0,
       ...n,
     };
     this.scene.add(npc.craft.model.root);
@@ -172,6 +198,7 @@ export class Combat {
     for (const n of this.npcs.slice()) this.remove(n);
     this.bolts.length = 0;
     this.missiles.length = 0;
+    this.decoys.length = 0;
   }
 
   fire(
@@ -180,6 +207,7 @@ export class Combat {
     dir: Vector3,
     damage: number,
     color: [number, number, number],
+    flash = 1.1,
   ): void {
     this.bolts.push({
       pos: muzzle.clone(),
@@ -189,11 +217,55 @@ export class Combat {
       from,
       color,
     });
-    this.fx.puff('glow', muzzle, from.vel, 1.1, 0.07, color, 1.4, 0.4);
+    this.fx.puff('glow', muzzle, from.vel, flash, 0.07, color, 1.4, 0.4);
     this.on.fired(muzzle, from !== undefined && !this.npcs.some((n) => n.craft === from));
   }
 
-  launch(from: Craft, muzzle: Vector3, target: Craft, damage: number): void {
+  /** Throws out a fan of burning decoys; returns how many missiles took the bait. */
+  release(from: Craft, odds: number): number {
+    let first: Decoy | null = null;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + this.rng.range(0, 0.6);
+      const out = new Vector3(Math.cos(a), Math.sin(a) - 0.35, 0.7).applyQuaternion(from.rot);
+      const d: Decoy = {
+        pos: from.pos.clone().addScaledVector(out, from.radius * 0.6),
+        vel: from.vel.clone().multiplyScalar(0.55).addScaledVector(out, this.rng.range(55, 95)),
+        life: this.rng.range(2.6, 3.8),
+      };
+      first ??= d;
+      this.decoys.push(d);
+    }
+    let fooled = 0;
+    for (const m of this.missiles) {
+      if (m.target !== from || m.fooled) continue;
+      if (m.pos.distanceTo(from.pos) > DECOY_RANGE || !this.rng.chance(odds)) continue;
+      m.fooled = first;
+      fooled++;
+    }
+    return fooled;
+  }
+
+  /** The closest missile still chasing this craft. */
+  inbound(craft: Craft): Missile | null {
+    let best: Missile | null = null;
+    let near = Infinity;
+    for (const m of this.missiles) {
+      const d = m.pos.distanceTo(craft.pos);
+      if (m.target !== craft || m.fooled || d >= near) continue;
+      near = d;
+      best = m;
+    }
+    return best;
+  }
+
+  launch(
+    from: Craft,
+    muzzle: Vector3,
+    target: Craft,
+    damage: number,
+    turn = 2.3,
+    top = 1150,
+  ): void {
     this.missiles.push({
       pos: muzzle.clone(),
       vel: from.vel.clone().addScaledVector(from.forward, 60),
@@ -201,6 +273,9 @@ export class Combat {
       from,
       life: 14,
       damage,
+      turn,
+      top,
+      fooled: null,
     });
   }
 
@@ -267,6 +342,7 @@ export class Combat {
       }
     }
     this.moveBolts(dt, player, rocks, collide);
+    this.moveDecoys(dt);
     this.moveMissiles(dt, player);
   }
 
@@ -320,6 +396,14 @@ export class Combat {
         const facing = c.forward.dot(aim.clone().sub(c.pos).normalize());
         k.throttle = d > 700 ? 1 : clamp(d / 900, 0.35, 1);
         k.boost = d > 1800;
+        n.reload -= dt;
+        if (n.missiles > 0 && n.reload < 0 && facing > 0.94 && d > 1100 && d < 4200) {
+          n.missiles--;
+          n.reload = this.rng.range(11, 18);
+          const rail = c.pos.clone().addScaledVector(c.up, -c.radius * 0.5);
+          this.launch(c, rail, player, 72, 1.35 + n.skill * 0.35, 640);
+          this.on.launched(rail);
+        }
         if (n.cooldown < 0 && facing > 0.978 && d < 1800) {
           if (n.burst <= 0) n.burst = this.rng.int(4, 9);
           n.burst--;
@@ -425,19 +509,52 @@ export class Combat {
     this.bolts.length = w;
   }
 
+  private moveDecoys(dt: number): void {
+    let w = 0;
+    for (const d of this.decoys) {
+      d.life -= dt;
+      if (d.life <= 0) continue;
+      d.vel.multiplyScalar(Math.exp(-0.5 * dt));
+      d.pos.addScaledVector(d.vel, dt);
+      this.fx.puff('glow', d.pos, d.vel, 2.4, 0.09, [6, 4.2, 2], 2, 0.5);
+      this.fx.puff('smoke', d.pos, new Vector3(), 0.5, 1.3, [0.6, 0.58, 0.55], 0.5, 2.2);
+      this.decoys[w++] = d;
+    }
+    this.decoys.length = w;
+  }
+
   private moveMissiles(dt: number, player: Craft | null): void {
     let w = 0;
     for (const m of this.missiles) {
       m.life -= dt;
       const t = m.target;
       const alive = !t.dead && t.hull > 0;
-      const speed = Math.min(1150, m.vel.length() + 330 * dt);
+      const speed = Math.min(m.top, m.vel.length() + 330 * dt);
+      const raider = this.npcs.find((n) => n.craft === t);
+      if (raider?.decoys && !m.fooled && m.pos.distanceTo(t.pos) < 700) {
+        raider.decoys--;
+        this.release(t, 0.6);
+      }
+      // A fooled missile flies at the light it saw, and goes off when it gets there.
+      if (m.fooled) {
+        const to = m.fooled.pos.clone().sub(m.pos);
+        if (to.length() < 30 || m.fooled.life <= 0) {
+          this.fx.explosion(m.pos, new Vector3(), 3);
+          this.on.boom(m.pos, 3);
+          continue;
+        }
+        m.vel.lerp(to.normalize().multiplyScalar(speed), Math.min(1, 5 * dt));
+        m.pos.addScaledVector(m.vel, dt);
+        this.fx.puff('fire', m.pos, new Vector3(), 0.9, 0.35, [1, 0.7, 0.5], 2.5, 1);
+        this.missiles[w++] = m;
+        continue;
+      }
       const dir = m.vel.clone().normalize();
       if (alive && m.life < 13.6) {
         const eta = t.pos.distanceTo(m.pos) / Math.max(speed, 1);
         const want = t.pos.clone().addScaledVector(t.vel, Math.min(eta, 3)).sub(m.pos).normalize();
         const angle = dir.angleTo(want);
-        if (angle > 1e-4) dir.lerp(want, Math.min(1, (2.3 * dt) / angle)).normalize();
+        if (angle > 1e-4) dir.lerp(want, Math.min(1, (m.turn * dt) / angle)).normalize();
       }
       m.vel.copy(dir).multiplyScalar(speed);
       m.pos.addScaledVector(m.vel, dt);
