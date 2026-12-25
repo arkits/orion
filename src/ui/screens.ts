@@ -3,7 +3,7 @@ import { formatDistance, lerp, saturate } from '../core/math.ts';
 import { COMMODITIES, COMMODITY_IDS } from '../game/data.ts';
 import type { Game } from '../game/game.ts';
 import { cargoSpace, cargoUsed, freightUsed } from '../game/save.ts';
-import { C, display, mono } from './theme.ts';
+import { C, display, small } from './theme.ts';
 
 const W = 512;
 const H = 320;
@@ -60,10 +60,10 @@ export class Screens {
     const s = g.craft;
     const accent = g.spec.color;
     c.fillStyle = accent;
-    display(c, 46, 800, 'ultra-condensed');
+    display(c, 46);
     c.fillText(g.spec.name, 24, 52);
     const row = (y: number, name: string, v: number, col: string) => {
-      mono(c, 20, 500);
+      small(c, 20, 500);
       c.fillStyle = C.bone;
       c.fillText(name, 24, y);
       this.bar(c, 150, y - 18, 338, 22, v, col);
@@ -72,7 +72,7 @@ export class Screens {
     row(152, 'Hull', s.hull / s.maxHull, s.hull / s.maxHull < 0.3 ? C.red : C.bone);
     row(194, 'Boost', s.boostCharge, accent);
     row(236, 'Heat', s.heat, s.overheated ? C.red : C.amber);
-    mono(c, 20, 500);
+    small(c, 20, 500);
     const flags: [string, boolean][] = [
       ['Gear', s.model.gearDown],
       ['Lights', g.lights],
@@ -126,7 +126,7 @@ export class Screens {
       c.fillStyle = col;
       c.fillRect(x - size, y - lift - size, size * 2, size * 2);
       if (name) {
-        mono(c, 16, 500);
+        small(c, 16, 500);
         c.fillText(name, x + size + 5, y - lift + 5);
       }
     };
@@ -145,12 +145,12 @@ export class Screens {
     c.lineTo(cx + 8, cy + 8);
     c.lineTo(cx - 8, cy + 8);
     c.fill();
-    display(c, 30, 800, 'ultra-condensed');
+    display(c, 30);
     c.fillStyle = C.bone;
     c.fillText(g.system.star.name, 20, 36);
     const near = g.world.nearest;
     if (near) {
-      mono(c, 17, 500);
+      small(c, 17, 500);
       c.fillStyle = C.dim;
       c.textAlign = 'right';
       c.fillText(`${near.body.name}  ${formatDistance(Math.max(0, near.altitude))}`, W - 20, 34);
@@ -161,10 +161,10 @@ export class Screens {
   private systems(c: CanvasRenderingContext2D, g: Game): void {
     const s = g.ship;
     const used = cargoUsed(s) + freightUsed(g.profile);
-    display(c, 34, 800, 'ultra-condensed');
+    display(c, 34);
     c.fillStyle = C.bone;
     c.fillText('Hold', 24, 44);
-    mono(c, 20, 500);
+    small(c, 20, 500);
     c.textAlign = 'right';
     c.fillText(`${used} of ${cargoSpace(s)}`, W - 24, 42);
     c.textAlign = 'left';

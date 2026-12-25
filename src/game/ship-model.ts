@@ -1,7 +1,6 @@
 import {
   AdditiveBlending,
   CylinderGeometry,
-  DoubleSide,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -15,13 +14,18 @@ import {
   type Texture,
 } from 'three';
 import { approach, clamp, damp, smoothstep } from '../core/math.ts';
+import { EFFECTS_LAYER } from '../render/pipeline.ts';
 import { shelter, type Models, type ShipSidecar } from './assets.ts';
 
 const UP = new Vector3(0, 1, 0);
 let plumeGeometry: BufferGeometry | null = null;
 const sheltered = new Map<Material, Material>();
 
-/** Exhaust: a hot core with shock diamonds that stretches with throttle. */
+/**
+ * Exhaust, marched as a glowing gas inside a unit cylinder: a hot core with standing shock
+ * diamonds in a softer sheath, both tapering away. Real volume keeps its edges soft and its
+ * shape readable from any side, straight behind included.
+ */
 function plumeMaterial(color: [number, number, number]): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: {
@@ -33,39 +37,57 @@ function plumeMaterial(color: [number, number, number]): ShaderMaterial {
     vertexShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_vertex>
-      varying vec3 vN; varying vec3 vV; varying float vT;
-      uniform float uPower;
+      varying vec3 vP; varying vec3 vEye;
       void main() {
-        vT = position.y;
-        vec3 p = position;
-        float swell = 1.0 + 0.35 * sin(vT * 3.1416) * uPower;
-        p.xz *= mix(1.0, 0.12, pow(max(vT, 0.0), 1.4)) * swell;
-        p.y *= 0.15 + uPower;
-        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-        vN = normalMatrix * normalize(vec3(position.x, 0.2, position.z));
-        vV = -mvPosition.xyz;
+        vP = position;
+        vEye = (inverse(modelViewMatrix) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_fragment>
-      varying vec3 vN; varying vec3 vV; varying float vT;
+      varying vec3 vP; varying vec3 vEye;
       uniform float uPower; uniform float uTime; uniform vec3 uColor; uniform float uGain;
+      const int STEPS = 14;
       void main() {
         #include <logdepthbuf_fragment>
-        float face = abs(dot(normalize(vN), normalize(vV)));
-        float core = pow(face, 1.6);
-        float diamonds = 0.65 + 0.35 * sin(vT * 34.0 - uTime * 30.0) * smoothstep(0.7, 0.1, vT);
-        float flicker = 0.9 + 0.1 * sin(uTime * 91.0 + vT * 8.0);
-        float a = core * pow(max(0.0, 1.0 - vT), 1.7) * diamonds * flicker;
-        vec3 c = mix(uColor, vec3(1.0), pow(core, 3.0) * max(0.0, 1.0 - vT) * 0.8);
-        gl_FragColor = vec4(c * a * uPower * uGain, 1.0);
+        vec3 dir = vP - vEye;
+        // Where the ray leaves the cylinder, in lengths of dir.
+        float a = max(dot(dir.xz, dir.xz), 1e-9);
+        float b = dot(vP.xz, dir.xz);
+        float c = dot(vP.xz, vP.xz) - 1.0;
+        float side = (-b + sqrt(max(0.0, b * b - a * c))) / a;
+        float cap = ((dir.y > 0.0 ? 1.0 : 0.0) - vP.y) / (abs(dir.y) < 1e-6 ? 1e-6 : dir.y);
+        float far = max(0.0, min(side, cap));
+        // The plume is far longer than wide; count its length in nozzle widths.
+        float stretch = 9.0;
+        float ds = length(dir * vec3(1.0, stretch, 1.0)) * far / float(STEPS);
+        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float sheath = 0.0;
+        float core = 0.0;
+        for (int i = 0; i < STEPS; i++) {
+          vec3 p = vP + dir * far * (float(i) + jitter) / float(STEPS);
+          float y = clamp(p.y, 0.0, 1.0);
+          float r2 = dot(p.xz, p.xz);
+          float w = mix(0.5, 0.16, pow(y, 0.8));
+          float fade = (1.0 - y) * (1.0 - y);
+          sheath += exp(-r2 / (w * w)) * fade;
+          float cell = 0.5 + 0.5 * cos(y * 44.0 - 1.1);
+          float cw = w * mix(0.3, 0.62, cell);
+          core += exp(-r2 / (cw * cw)) * fade * exp(-y * 3.2) * (0.35 + 1.5 * cell * cell);
+        }
+        float flicker = 0.93 + 0.07 * sin(uTime * 83.0) * sin(uTime * 57.0 + 1.3);
+        sheath = 1.0 - exp(-sheath * ds * 0.55);
+        core = 1.0 - exp(-core * ds * 0.9);
+        vec3 c1 = pow(uColor, vec3(1.7)) * sheath * 0.34;
+        vec3 c2 = mix(uColor, vec3(1.0), 0.55) * core * 1.5;
+        gl_FragColor = vec4((c1 + c2) * flicker * min(uPower, 1.3) * uGain, 1.0);
       }`,
     blending: AdditiveBlending,
     depthWrite: false,
     transparent: true,
-    side: DoubleSide,
   });
 }
 
@@ -106,6 +128,7 @@ export class ShipModel {
     mesh: Mesh<BufferGeometry, ShaderMaterial>;
     main: boolean;
     size: number;
+    length: number;
   }[] = [];
   readonly screens = new Map<string, Mesh>();
   readonly radius: number;
@@ -174,20 +197,20 @@ export class ShipModel {
     });
 
     if (!plumeGeometry) {
-      plumeGeometry = new CylinderGeometry(1, 1, 1, 20, 14, true).translate(0, 0.5, 0);
+      plumeGeometry = new CylinderGeometry(1.04, 1.04, 1, 24, 1).translate(0, 0.5, 0);
     }
     for (const [name, a] of Object.entries(this.sidecar.anchors)) {
       if (!name.startsWith('thruster_')) continue;
       const main = name.startsWith('thruster_main');
       const mesh = new Mesh(plumeGeometry, plumeMaterial(plume));
       const r = a.radius ?? 0.6;
-      const size = r * (main ? 0.82 : 0.55);
+      const size = r * (main ? 1.25 : 0.8);
       mesh.position.set(...a.pos);
       mesh.quaternion.setFromUnitVectors(UP, new Vector3(...(a.dir ?? [0, 0, 1])));
-      mesh.scale.set(size, main ? r * 13 : r * 5, size);
       mesh.renderOrder = 6;
+      mesh.layers.set(EFFECTS_LAYER);
       this.root.add(mesh);
-      this.plumes.push({ mesh, main, size });
+      this.plumes.push({ mesh, main, size, length: r * (main ? 7.5 : 4) });
     }
   }
 
@@ -276,6 +299,7 @@ export class ShipModel {
       u.uPower!.value = next;
       u.uTime!.value = s.time % 100;
       u.uGain!.value = 15 * s.lamp;
+      p.mesh.scale.set(p.size, p.length * (0.2 + next), p.size);
       p.mesh.visible = next > 0.02 && s.distance < 6000;
     }
   }

@@ -13,6 +13,7 @@ import {
   PerspectiveCamera,
   Quaternion,
   Scene,
+  ShaderChunk,
   Vector2,
   Vector3,
   Vector4,
@@ -70,7 +71,28 @@ export interface FrameInfo {
   dt: number;
 }
 
+// Three.js only checks the near end of the shadow box when depth is reversed, so ground far
+// below a flying ship fell in a square of false shadow. Check both ends.
+ShaderChunk.shadowmap_pars_fragment = ShaderChunk.shadowmap_pars_fragment.replaceAll(
+  'inFrustum && shadowCoord.z <= 1.0',
+  'inFrustum && shadowCoord.z <= 1.0 && shadowCoord.z >= 0.0',
+);
+
 const BLOOM_LEVELS = 7;
+
+/**
+ * Three.js layer for see-through effects near the ship: exhaust, beams, sparks, smoke.
+ * They leave no depth behind, so the air pass would take their pixels for the ground or
+ * sky behind them and paint haze and cloud on top. They are drawn after it instead.
+ */
+export const EFFECTS_LAYER = 1;
+
+const COPY_FRAG = /* glsl */ `
+precision highp float;
+in vec2 vUv;
+layout(location = 0) out vec4 outColor;
+uniform sampler2D tColor;
+void main() { outColor = vec4(texture(tColor, vUv).rgb, 1.0); }`;
 
 /** Owns the renderer: HDR scene, planetary air, bloom, exposure and grading. */
 export class Pipeline {
@@ -98,6 +120,9 @@ export class Pipeline {
   private sceneTarget!: WebGLRenderTarget;
   private ping!: WebGLRenderTarget;
   private pong!: WebGLRenderTarget;
+  /** The hazed picture again, sharing the scene's depth so effects can hide behind things. */
+  private front!: WebGLRenderTarget;
+  private readonly copy = new Pass(COPY_FRAG, { tColor: { value: null } });
   private bloom: WebGLRenderTarget[] = [];
   private bloomUp: WebGLRenderTarget[] = [];
   private meter: WebGLRenderTarget;
@@ -217,8 +242,8 @@ export class Pipeline {
     this.height = h;
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(w, h, false);
-    for (const t of [this.sceneTarget, this.ping, this.pong, ...this.bloom, ...this.bloomUp])
-      t?.dispose();
+    const old = [this.sceneTarget, this.ping, this.pong, this.front];
+    for (const t of [...old, ...this.bloom, ...this.bloomUp]) t?.dispose();
     const depth = new DepthTexture(w, h, FloatType);
     this.sceneTarget = new WebGLRenderTarget(w, h, {
       type: HalfFloatType,
@@ -236,6 +261,12 @@ export class Pipeline {
       });
     this.ping = plain(w, h);
     this.pong = plain(w, h);
+    this.front = new WebGLRenderTarget(w, h, {
+      type: HalfFloatType,
+      depthTexture: depth,
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+    });
     this.bloom = [];
     this.bloomUp = [];
     for (
@@ -294,6 +325,10 @@ export class Pipeline {
     r.setRenderTarget(this.sceneTarget);
     r.setClearColor(0x000000, 1);
     r.clear();
+    // With nothing to paint over them, effects can go in with the rest and be smoothed too.
+    const effectsLast = info.airs.length > 0 || !!info.blackHole;
+    camera.layers.set(0);
+    if (!effectsLast) camera.layers.enable(EFFECTS_LAYER);
     r.render(scene, camera);
 
     const tan = Math.tan((camera.fov * Math.PI) / 360);
@@ -359,6 +394,8 @@ export class Pipeline {
       current = target;
     }
 
+    if (effectsLast) current = this.renderEffects(current, scene, camera);
+
     this.renderBloom(current);
     this.renderExposure(current, info.dt);
 
@@ -387,6 +424,30 @@ export class Pipeline {
       (u.uSunColor!.value as Vector3).copy(info.sunColor);
     } else sun.z = 0;
     this.composite.render(r, null);
+  }
+
+  private renderEffects(
+    source: WebGLRenderTarget,
+    scene: Scene,
+    camera: PerspectiveCamera,
+  ): WebGLRenderTarget {
+    const r = this.renderer;
+    this.copy.uniforms.tColor!.value = source.texture;
+    this.copy.render(r, this.front);
+    const { autoClear } = r;
+    const { autoUpdate } = r.shadowMap;
+    // Matrices and shadows are already up to date from the main draw.
+    r.autoClear = false;
+    r.shadowMap.autoUpdate = false;
+    scene.matrixWorldAutoUpdate = false;
+    camera.layers.set(EFFECTS_LAYER);
+    r.setRenderTarget(this.front);
+    r.render(scene, camera);
+    camera.layers.set(0);
+    scene.matrixWorldAutoUpdate = true;
+    r.shadowMap.autoUpdate = autoUpdate;
+    r.autoClear = autoClear;
+    return this.front;
   }
 
   private renderBloom(source: WebGLRenderTarget): void {

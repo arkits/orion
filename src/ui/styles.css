@@ -9,10 +9,8 @@
   --amber: #ffb000;
   --ice: #7fe0e0;
   --pink: #ff2e88;
-  --display: 'Anybody Variable', sans-serif;
-  --mono: 'Martian Mono Variable', ui-monospace, monospace;
-  font-family: var(--mono);
-  font-stretch: 75%;
+  --face: 'Saira Variable', sans-serif;
+  font-family: var(--face);
   font-size: clamp(12px, 0.86vw, 17px);
   line-height: 1.55;
   color: var(--bone);
@@ -27,6 +25,7 @@
   z-index: 2;
   pointer-events: none;
   user-select: none;
+  font-size: 1.1rem;
 }
 #root > * {
   pointer-events: auto;
@@ -116,9 +115,9 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 0.16em;
-  font: 900 clamp(4rem, 11.5vw, 15rem) / 0.8 var(--display);
-  font-stretch: 150%;
-  letter-spacing: -0.045em;
+  font: 650 clamp(4rem, 11.5vw, 15rem) / 0.8 var(--face);
+  font-stretch: 125%;
+  letter-spacing: -0.015em;
   text-transform: uppercase;
 }
 .wordmark .belt {
@@ -192,20 +191,20 @@ button:disabled {
   white-space: nowrap;
 }
 .track .label b {
-  font: 800 1.95rem / 1 var(--display);
-  font-stretch: 62%;
+  font: 600 1.95rem / 1 var(--face);
+  font-stretch: 92%;
   transition:
     font-stretch 0.28s cubic-bezier(0.16, 1, 0.3, 1),
     color 0.12s;
 }
 .track .label small {
   color: var(--dim);
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   margin-top: 0.3rem;
 }
 .track .label:hover b,
 .track .label:focus-visible b {
-  font-stretch: 122%;
+  font-stretch: 118%;
   color: var(--acid);
 }
 .track .label:focus-visible {
@@ -250,7 +249,7 @@ button:disabled {
   border: 0;
   border-bottom: 3px solid var(--acid);
   padding: 0.5rem 0.8rem;
-  font: 800 2.4rem / 1.1 var(--display);
+  font: 600 2.4rem / 1.1 var(--face);
   outline: none;
   user-select: text;
 }
@@ -265,7 +264,7 @@ button:disabled {
 .big {
   background: var(--acid);
   color: var(--ink);
-  font: 800 1.35rem / 1 var(--display);
+  font: 600 1.35rem / 1 var(--face);
   padding: 0.85rem 1.5rem 0.75rem;
 }
 .big:hover:not(:disabled) {
@@ -290,9 +289,9 @@ button:disabled {
   background: linear-gradient(90deg, rgb(11 10 13 / 0.9), rgb(11 10 13 / 0.55));
 }
 .paused {
-  font: 900 clamp(3rem, 8vw, 10rem) / 0.8 var(--display);
-  font-stretch: 150%;
-  letter-spacing: -0.04em;
+  font: 650 clamp(3rem, 8vw, 10rem) / 0.8 var(--face);
+  font-stretch: 125%;
+  letter-spacing: -0.015em;
 }
 
 /* Death and faults */
@@ -311,9 +310,9 @@ button:disabled {
 }
 .death h1,
 .fault h1 {
-  font: 900 clamp(3rem, 8.5vw, 11rem) / 0.86 var(--display);
-  font-stretch: 130%;
-  letter-spacing: -0.04em;
+  font: 650 clamp(3rem, 8.5vw, 11rem) / 0.86 var(--face);
+  font-stretch: 125%;
+  letter-spacing: -0.015em;
   color: var(--red);
   max-width: 12ch;
 }
@@ -354,9 +353,9 @@ button:disabled {
   height: 1.5rem;
 }
 .shell h2 {
-  font: 900 2.7rem / 0.9 var(--display);
+  font: 650 2.7rem / 0.9 var(--face);
   font-stretch: 112%;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.01em;
 }
 .shell .aside {
   margin-left: auto;
@@ -366,7 +365,7 @@ button:disabled {
   color: var(--dim);
 }
 .shell .aside b {
-  font: 800 1.6rem / 1 var(--display);
+  font: 600 1.6rem / 1 var(--face);
   color: var(--acid);
 }
 .close {
@@ -401,8 +400,8 @@ kbd {
 .tabs button {
   text-align: left;
   padding: 0.6rem 0;
-  font: 800 1.5rem / 1 var(--display);
-  font-stretch: 66%;
+  font: 600 1.5rem / 1 var(--face);
+  font-stretch: 92%;
   color: var(--dim);
   transition: font-stretch 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -411,7 +410,7 @@ kbd {
 }
 .tabs button.on {
   color: var(--acid);
-  font-stretch: 104%;
+  font-stretch: 112%;
 }
 .pane,
 .journal .columns,
@@ -438,7 +437,7 @@ kbd {
 .setting small {
   color: var(--dim);
   display: block;
-  font-size: 0.86rem;
+  font-size: 0.96rem;
 }
 .setting > button,
 .job button,
@@ -507,8 +506,8 @@ kbd {
   margin-bottom: 1rem;
 }
 h3 {
-  font: 800 1.3rem / 1.1 var(--display);
-  font-stretch: 84%;
+  font: 600 1.3rem / 1.1 var(--face);
+  font-stretch: 100%;
   margin-bottom: 0.8rem;
 }
 .binding {
@@ -553,7 +552,7 @@ th {
 }
 th {
   color: var(--dim);
-  font-size: 0.86rem;
+  font-size: 0.96rem;
 }
 .num {
   text-align: right;
@@ -612,8 +611,8 @@ th {
 }
 .job h4,
 .yard h4 {
-  font: 800 1.45rem / 1.08 var(--display);
-  font-stretch: 78%;
+  font: 600 1.45rem / 1.08 var(--face);
+  font-stretch: 100%;
 }
 .job.bounty h4 {
   color: var(--pink);
@@ -655,7 +654,7 @@ th {
 .yard h4 {
   font-size: 2.6rem;
   font-stretch: 118%;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
 }
 .yard small {
   color: var(--ship);
@@ -722,9 +721,9 @@ th {
   width: 25rem;
 }
 .maphead h2 {
-  font: 900 2.7rem / 0.9 var(--display);
+  font: 650 2.7rem / 0.9 var(--face);
   font-stretch: 112%;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.01em;
 }
 .maphead input {
   background: rgb(11 10 13 / 0.7);
@@ -787,7 +786,7 @@ th {
   background: var(--acid);
   color: var(--ink);
   padding: 0.75rem;
-  font: 800 1.2rem / 1 var(--display);
+  font: 600 1.2rem / 1 var(--face);
 }
 .mapinfo button.act:hover:not(:disabled) {
   background: var(--bone);

@@ -20,8 +20,7 @@
     "check": "npm run lint && npm run fmt:check && npm run typecheck && npm test"
   },
   "dependencies": {
-    "@fontsource-variable/anybody": "^5.3.1",
-    "@fontsource-variable/martian-mono": "^5.3.1",
+    "@fontsource-variable/saira": "^6.0.0",
     "@sentry/react": "^11.29.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

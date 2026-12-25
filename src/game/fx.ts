@@ -15,6 +15,7 @@ import {
   type Scene,
 } from 'three';
 import { clamp } from '../core/math.ts';
+import { EFFECTS_LAYER } from '../render/pipeline.ts';
 
 const QUAD = new PlaneGeometry(2, 2);
 
@@ -78,6 +79,7 @@ class Beams {
     );
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 8;
+    this.mesh.layers.set(EFFECTS_LAYER);
   }
   begin(): void {
     this.n = 0;
@@ -180,6 +182,7 @@ class Sprites {
     );
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = blending === AdditiveBlending ? 9 : 7;
+    this.mesh.layers.set(EFFECTS_LAYER);
   }
   add(p: Particle): void {
     if (this.particles.length >= this.capacity) this.particles.shift();

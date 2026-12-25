@@ -6,7 +6,7 @@ import { ORE_COLORS, ORE_NAMES } from '../game/data.ts';
 import { DECOYS, type Game } from '../game/game.ts';
 import { cargoSpace, cargoUsed, freightUsed } from '../game/save.ts';
 import { ui } from './store.ts';
-import { C, display, mono } from './theme.ts';
+import { C, display, small } from './theme.ts';
 
 const v = new Vector3();
 const p = new Vector3();
@@ -148,14 +148,16 @@ export class Hud {
     const m = 70 * this.u;
     const cx = this.w / 2;
     const cy = this.h / 2;
-    // The speed readout owns the bottom middle.
+    // The speed readout owns the bottom middle, the current objective the top left.
     const low = this.h - 145 * this.u;
-    const covered = () => Math.abs(q.x - cx) < 270 * this.u && q.y > low;
-    if (q.z > 0 && q.x > m && q.x < this.w - m && q.y > m && q.y < this.h - m) {
-      if (!covered()) return false;
-      q.y = low;
+    const high = 130 * this.u;
+    const dodge = () => {
+      if (Math.abs(q.x - cx) < 270 * this.u && q.y > low) q.y = low;
+      else if (this.game.tutorial && q.x < 470 * this.u && q.y < high) q.y = high;
+      else return false;
       return true;
-    }
+    };
+    if (q.z > 0 && q.x > m && q.x < this.w - m && q.y > m && q.y < this.h - m) return dodge();
     let dx = q.x - cx;
     let dy = q.y - cy;
     // `project` divides by |z|, so directions behind are already the right way round.
@@ -165,7 +167,7 @@ export class Hud {
     dy *= k;
     q.x = cx + dx;
     q.y = cy + dy;
-    if (covered()) q.y = low;
+    dodge();
     return true;
   }
 
@@ -290,11 +292,11 @@ export class Hud {
         ? clamp(speed / Math.max(g.cruiseLimit, 1), 0, 1)
         : clamp(speed / ship.perf.speed, 0, 1),
     );
-    display(c, 58 * u, 800, 'ultra-condensed');
+    display(c, 58 * u);
     this.text(num, cx - 6 * u, base - 18 * u, C.bone, 'right');
-    mono(c, 13 * u, 500);
+    small(c, 13 * u, 500);
     this.text(unit, cx + 4 * u, base - 18 * u, C.dim);
-    display(c, 15 * u, 800, 'ultra-expanded');
+    display(c, 15 * u, 600, 'expanded');
     this.text(
       mode,
       cx + 4 * u,
@@ -303,7 +305,7 @@ export class Hud {
     );
     if (g.fold || g.jump) {
       const t = g.fold?.t ?? g.jump!.t;
-      display(c, 34 * u, 800, 'ultra-condensed');
+      display(c, 34 * u);
       this.text(g.fold?.name ?? g.jump!.star.name, cx, base - 96 * u, C.bone, 'center');
       this.steps(cx - barW / 2, base - 82 * u, barW, 8 * u, t, C.ice);
     }
@@ -318,7 +320,7 @@ export class Hud {
     if (g.spoolKind) this.spool(cx, cy);
     if (g.rig.seam || g.rig.flash > 0) this.mining(nx, ny + 60 * u);
     if (g.masked && !g.fold) {
-      mono(c, 12 * u, 600);
+      small(c, 12 * u, 600);
       this.text('DRIVE MASKED', cx, base - 92 * u, C.pink, 'center');
     }
   }
@@ -328,7 +330,7 @@ export class Hud {
     const s = g.craft;
     const width = 236 * u;
     const row = (y: number, label: string, value: number, color: string, right: string) => {
-      mono(c, 11 * u, 500);
+      small(c, 11 * u, 500);
       this.text(label, x, y - 5 * u, C.dim);
       this.text(right, x + width, y - 5 * u, C.bone, 'right');
       this.steps(x, y, width, 11 * u, value, color);
@@ -345,7 +347,7 @@ export class Hud {
     );
     row(base, 'Fuel', g.ship.fuel, C.amber, `${Math.round(g.ship.fuel * 100)}%`);
     if (s.model.gearDown && !s.landed) {
-      mono(c, 12 * u, 600);
+      small(c, 12 * u, 600);
       this.text('GEAR DOWN', x, base - 104 * u, C.amber);
     }
   }
@@ -355,7 +357,7 @@ export class Hud {
     const s = g.craft;
     const width = 236 * u;
     const left = x - width;
-    mono(c, 11 * u, 500);
+    small(c, 11 * u, 500);
     this.text(
       s.overheated ? 'Overheated' : 'Heat',
       left,
@@ -370,14 +372,14 @@ export class Hud {
       s.heat,
       s.overheated ? C.red : s.heat > 0.7 ? C.amber : C.acid,
     );
-    display(c, 24 * u, 800, 'ultra-condensed');
+    display(c, 24 * u);
     this.text(
       g.tool === 'guns' ? 'Cannons' : 'Mining laser',
       left,
       base - 26 * u,
       g.controls.cruise ? C.dim : C.bone,
     );
-    mono(c, 11 * u, 500);
+    small(c, 11 * u, 500);
     this.text(this.key('tool'), x, base - 28 * u, C.dim, 'right');
     // One rail per missile.
     const n = g.spec.missiles;
@@ -422,7 +424,7 @@ export class Hud {
       c.fill();
     }
     const used = cargoUsed(g.ship) + freightUsed(g.profile);
-    mono(c, 11 * u, 500);
+    small(c, 11 * u, 500);
     this.text(
       `Hold ${used}/${cargoSpace(g.ship)}`,
       x,
@@ -451,7 +453,7 @@ export class Hud {
     c.strokeStyle = 'rgba(233,228,212,0.45)';
     c.fillStyle = 'rgba(233,228,212,0.6)';
     c.lineWidth = 1.2 * u;
-    mono(c, 10 * u, 500);
+    small(c, 10 * u, 500);
     for (let deg = -80; deg <= 80; deg += 10) {
       const a = (deg * Math.PI) / 180 - pitch;
       if (Math.abs(a) > 0.42) continue;
@@ -476,9 +478,9 @@ export class Hud {
     const vs = s.vel.dot(up);
     const x = cx + 300 * u;
     const y = cy + 24 * u;
-    display(c, 34 * u, 800, 'ultra-condensed');
+    display(c, 34 * u);
     this.text(formatDistance(clear), x, y, C.bone);
-    mono(c, 11 * u, 500);
+    small(c, 11 * u, 500);
     this.text('above ground', x, y - 32 * u, C.dim);
     const fast = clear < 900 && vs < -14 && -vs * 5 > clear;
     this.text(
@@ -488,7 +490,7 @@ export class Hud {
       fast ? C.red : C.dim,
     );
     if (fast) {
-      display(c, 30 * u, 800, 'ultra-expanded');
+      display(c, 30 * u, 600, 'expanded');
       if (Math.sin(g.time * 14) > -0.3) this.text('PULL UP', cx, cy - 130 * u, C.red, 'center');
     }
   }
@@ -514,7 +516,7 @@ export class Hud {
   private spool(cx: number, cy: number): void {
     const { u, c, game: g } = this;
     const width = 260 * u;
-    display(c, 26 * u, 800, 'ultra-expanded');
+    display(c, 26 * u, 600, 'expanded');
     this.text(
       g.spoolKind === 'jump' ? 'SPOOLING JUMP' : 'SPOOLING FOLD',
       cx,
@@ -534,9 +536,9 @@ export class Hud {
       const color = ORE_COLORS[rig.seam.ore];
       c.fillStyle = 'rgba(8,7,10,0.62)';
       c.fillRect(left - 14 * u, y - 24 * u, width + 28 * u, 78 * u);
-      display(c, 20 * u, 800, 'ultra-condensed');
+      display(c, 20 * u);
       this.text(ORE_NAMES[rig.seam.ore], left, y, color);
-      mono(c, 11 * u, 500);
+      small(c, 11 * u, 500);
       this.text(
         `${rig.seam.left} of ${rig.seam.total} units   ${formatDistance(rig.distance)}`,
         left + width,
@@ -554,7 +556,7 @@ export class Hud {
       c.fillRect(left, y + 8 * u + h * 0.3, rig.charge * width, h * 0.4);
       c.fillStyle = C.bone;
       c.fillRect(left + rig.charge * width - u, y + 5 * u, 2 * u, h + 6 * u);
-      mono(c, 11 * u, 500);
+      small(c, 11 * u, 500);
       const tip = inBand
         ? 'Let go'
         : rig.charge > rig.hi
@@ -562,7 +564,7 @@ export class Hud {
           : `Hold ${this.key('fire')}`;
       this.text(tip, x, y + 40 * u, inBand ? C.acid : C.bone, 'center');
     } else if (rig.flash > 0 && rig.result) {
-      display(c, 26 * u, 800, 'ultra-expanded');
+      display(c, 26 * u, 600, 'expanded');
       const [t, col] =
         rig.result === 'clean'
           ? ['CLEAN CRACK', C.acid]
@@ -627,10 +629,10 @@ export class Hud {
       this.glyph(n.kind, q.x, q.y, chosen ? 9 * u : 5.5 * u, col, off);
       const gap = Math.max(0, d - (n.kind === 'body' ? n.radius : 0));
       if (chosen) {
-        display(c, 20 * u, 800, 'ultra-condensed');
+        display(c, 20 * u);
         const [tx, align] = this.beside(q.x);
         this.text(n.name, tx, q.y + 1 * u, C.bone, align);
-        mono(c, 11 * u, 500);
+        small(c, 11 * u, 500);
         const v0 = g.craft.vel.length();
         const eta = v0 > 30 && !g.fold ? gap / v0 : 0;
         const time =
@@ -639,7 +641,7 @@ export class Hud {
             : '';
         this.text(formatDistance(gap) + time, tx, q.y + 17 * u, C.dim, align);
       } else {
-        mono(c, 10.5 * u, 500);
+        small(c, 10.5 * u, 500);
         this.text(n.name, q.x + 11 * u, q.y + 4 * u, C.dim);
       }
     }
@@ -653,10 +655,10 @@ export class Hud {
       const q = this.project(g.camera.clone().addScaledVector(dir, 1e9), p);
       const off = this.edge(q);
       this.glyph('star', q.x, q.y, 10 * u, C.ice, off);
-      display(c, 20 * u, 800, 'ultra-condensed');
+      display(c, 20 * u);
       const [tx, align] = this.beside(q.x);
       this.text(g.destination.name, tx, q.y + 1 * u, C.bone, align);
-      mono(c, 11 * u, 500);
+      small(c, 11 * u, 500);
       const ly = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
       this.text(
         `${ly.toFixed(ly < 100 ? 1 : 0)} ly   ${Math.round(g.jumpCost(g.destination) * 100)}% fuel`,
@@ -703,9 +705,9 @@ export class Hud {
       if (!locked) continue;
       // Clear of the lock ring.
       const side = q.x + size * 1.25 + 20 * u;
-      display(c, 17 * u, 800, 'ultra-condensed');
+      display(c, 17 * u);
       this.text(n.name, side, q.y - size + 12 * u, C.bone);
-      mono(c, 11 * u, 500);
+      small(c, 11 * u, 500);
       this.text(formatDistance(d), side, q.y - size + 28 * u, C.dim);
       const bw = 92 * u;
       this.steps(side, q.y - size + 36 * u, bw, 5 * u, n.craft.shield / n.craft.maxShield, C.ice);
@@ -732,7 +734,7 @@ export class Hud {
         c.arc(q.x, q.y, size * 1.25 + 10 * u, -Math.PI / 2, -Math.PI / 2 + g.lockOn * Math.PI * 2);
         c.stroke();
         if (g.lockOn >= 1) {
-          mono(c, 12 * u, 600);
+          small(c, 12 * u, 600);
           this.text(
             `LOCKED  ${this.key('missile')}`,
             q.x,
@@ -748,7 +750,7 @@ export class Hud {
       const q = this.project(item.pos, p);
       if (q.z < 0) continue;
       this.glyph('station', q.x, q.y, 5 * u, C.amber, false);
-      mono(c, 10.5 * u, 500);
+      small(c, 10.5 * u, 500);
       this.text(
         `Salvage ${formatDistance(item.pos.distanceTo(from))}`,
         q.x + 11 * u,
@@ -778,9 +780,9 @@ export class Hud {
     }
     // Steady once a decoy would work, blinking until then.
     if (!near && g.time % 0.5 > 0.32) return;
-    display(c, 26 * u, 800, 'ultra-condensed');
+    display(c, 26 * u);
     this.text(`Missile ${formatDistance(d)}`, w / 2, h * 0.3, C.red, 'center');
-    mono(c, 12 * u, 600);
+    small(c, 12 * u, 600);
     const ask = g.decoys < 1 ? 'Decoys reloading: break away' : `Decoys  ${this.key('decoy')}`;
     this.text(near ? ask : 'Let it close in', w / 2, h * 0.3 + 20 * u, C.bone, 'center');
   }
@@ -871,7 +873,7 @@ export class Hud {
     if (d > 25) {
       const off = this.edge(ship);
       this.glyph('star', ship.x, ship.y, 8 * u, C.acid, off);
-      mono(c, 11 * u, 500);
+      small(c, 11 * u, 500);
       this.text(`${g.spec.name}  ${formatDistance(d)}`, ship.x + 14 * u, ship.y + 4 * u, C.bone);
     }
     for (const dep of g.scatter.deposits) {
@@ -881,7 +883,7 @@ export class Hud {
       if (q.z < 0) continue;
       c.globalAlpha = clamp(1.3 - dd / 160, 0.25, 1);
       this.glyph('settlement', q.x, q.y - 14 * u, 5 * u, ORE_COLORS[dep.ore], false);
-      mono(c, 10.5 * u, 500);
+      small(c, 10.5 * u, 500);
       this.text(
         `${ORE_NAMES[dep.ore]}  ${Math.round(dd)} m`,
         q.x + 10 * u,
@@ -905,21 +907,21 @@ export class Hud {
       );
       if (q.z < 0) continue;
       this.glyph('station', q.x, q.y, 6 * u, C.ice, false);
-      mono(c, 10.5 * u, 500);
+      small(c, 10.5 * u, 500);
       this.text(`Terminal  ${Math.round(dd)} m`, q.x + 12 * u, q.y + 4 * u, C.ice);
     }
     if (g.rig.seam || g.rig.flash > 0) this.mining(cx, cy + 56 * u);
     // Suit.
     const base = h - 40 * u;
     const x = 44 * u;
-    mono(c, 11 * u, 500);
+    small(c, 11 * u, 500);
     this.text('Jetpack', x, base - 5 * u, C.dim);
     this.steps(x, base, 200 * u, 11 * u, g.walker.fuel, C.ice);
     const body = g.places.ground(eye)?.body;
     if (body) {
-      display(c, 30 * u, 800, 'ultra-condensed');
+      display(c, 30 * u);
       this.text(body.name, x, base - 40 * u, C.bone);
-      mono(c, 11 * u, 500);
+      small(c, 11 * u, 500);
       const air = body.atmosphere
         ? `${body.atmosphere.pressure.toFixed(body.atmosphere.pressure < 0.1 ? 3 : 1)} atm`
         : 'no air';
@@ -950,7 +952,7 @@ export class Hud {
               ? C.red
               : C.bone;
       c.globalAlpha = a;
-      mono(c, 13 * u, 500);
+      small(c, 13 * u, 500);
       const tw = c.measureText(n.text).width;
       const x = w - 44 * u;
       c.fillStyle = 'rgba(11,10,13,0.72)';
@@ -963,7 +965,7 @@ export class Hud {
       c.globalAlpha = 1;
       y += 34 * u;
     }
-    mono(c, 12 * u, 500);
+    small(c, 12 * u, 500);
     this.text(`${formatCredits(g.profile.credits)} cr`, w - 44 * u, 34 * u, C.dim, 'right');
   }
 
@@ -973,14 +975,14 @@ export class Hud {
     const x = 44 * u;
     let y = 40 * u;
     if (step) {
-      display(c, 24 * u, 800, 'ultra-condensed');
+      display(c, 24 * u);
       this.text(step.title, x, y, C.acid);
       const text = step.text.replace(/\{(\w+)\}/g, (_, a: string) => `[${this.key(a as Action)}]`);
-      mono(c, 12.5 * u, 500);
+      small(c, 12.5 * u, 500);
       y = this.wrap(text, x, y + 22 * u, 400 * u, 19 * u) + 12 * u;
     }
     for (const m of g.profile.missions.slice(0, 3)) {
-      mono(c, 11.5 * u, 500);
+      small(c, 11.5 * u, 500);
       const count = m.kind === 'bounty' ? `  ${m.done}/${m.kills}` : '';
       this.text(m.title + count, x, y, m.system === g.system.star.id ? C.bone : C.dim);
       y += 19 * u;
@@ -1005,7 +1007,7 @@ export class Hud {
     const { c, u, w, h, game: g } = this;
     if (!g.prompt || ui.get().panel) return;
     const label = this.key(g.prompt.key);
-    mono(c, 13 * u, 500);
+    small(c, 13 * u, 500);
     const tw = c.measureText(g.prompt.text).width;
     const y = h * 0.63;
     const x = w / 2 - (tw + 40 * u) / 2;
@@ -1023,8 +1025,13 @@ export class Hud {
 
   private clickHint(): void {
     const { c, u, w, h } = this;
-    mono(c, 13 * u, 500);
-    this.text('Click to take control', w / 2, h * 0.56, C.bone, 'center');
+    small(c, 13 * u, 500);
+    // Above the sight, clear of the ship in the chase view.
+    const words = 'Click to take control';
+    const wide = c.measureText(words).width + 28 * u;
+    c.fillStyle = 'rgba(11,10,13,0.72)';
+    c.fillRect(w / 2 - wide / 2, h * 0.36 - 20 * u, wide, 32 * u);
+    this.text(words, w / 2, h * 0.36, C.bone, 'center');
   }
 }
 

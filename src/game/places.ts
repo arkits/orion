@@ -406,7 +406,7 @@ export class Places {
     c.fillStyle = '#e9e4d4';
     let size = 150;
     do {
-      c.font = `800 ${size}px "Anybody Variable", sans-serif`;
+      c.font = `700 ${size}px "Saira Variable", sans-serif`;
       size -= 6;
     } while (c.measureText(name.toUpperCase()).width > 920);
     c.fillText(name.toUpperCase(), 48, 300);

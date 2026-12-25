@@ -28,7 +28,7 @@ import type { Body, StarRef, StarSystem } from '../galaxy/types.ts';
 import type { Game } from '../game/game.ts';
 import { navPoints, type NavPoint } from '../game/nav.ts';
 import { loadMap } from '../render/resources.ts';
-import { C, display, mono } from '../ui/theme.ts';
+import { C, display, small } from '../ui/theme.ts';
 
 export type MapMode = 'galaxy' | 'system';
 
@@ -889,7 +889,7 @@ export class StarMap {
     size = 14,
   ): boolean {
     const c = this.c;
-    display(c, size, 700, 'normal');
+    display(c, size);
     const wide = c.measureText(text).width;
     const box: [number, number, number, number] = [x - 3, y - size * 0.8, wide + 6, size * 1.5];
     if (!force)
@@ -903,18 +903,18 @@ export class StarMap {
           return false;
     this.boxes.push(box);
     if (force) {
-      mono(c, 11);
+      small(c, 11);
       const total = Math.max(wide, note ? c.measureText(note).width : 0);
       c.fillStyle = 'rgba(11,10,13,0.82)';
       c.fillRect(x - 6, y - size * 0.95, total + 12, note ? size * 2.5 : size * 1.7);
-      display(c, size, 700, 'normal');
+      display(c, size);
     }
     c.textAlign = 'left';
     c.textBaseline = 'middle';
     c.fillStyle = color;
     c.fillText(text, x, y);
     if (note) {
-      mono(c, 11);
+      small(c, 11);
       c.fillStyle = C.dim;
       c.fillText(note, x, y + size * 1.05);
     }
@@ -940,7 +940,7 @@ export class StarMap {
         focus.z + r * Math.cos(this.view.yaw - 0.8),
       ]);
       if (at) {
-        mono(c, 10.5);
+        small(c, 10.5);
         c.textAlign = 'center';
         c.fillStyle = 'rgba(233,228,212,0.42)';
         c.fillText(`${r.toLocaleString('en-US')} ly`, at.x, at.y - 4);
@@ -958,7 +958,7 @@ export class StarMap {
         const r = arm.r0 * Math.exp(-Math.tan(arm.pitch) * (a - arm.a0));
         const s = this.project([-Math.cos(a) * r, 0, -Math.sin(a) * r]);
         if (!s) continue;
-        display(c, 13, 700, 'ultra-expanded');
+        display(c, 13, 600, 'expanded');
         c.textAlign = 'center';
         c.fillStyle = 'rgba(233,228,212,0.6)';
         c.fillText(arm.name, s.x, s.y);
@@ -1032,7 +1032,7 @@ export class StarMap {
       if (core && here.id !== 'sgra') this.label(core.x + 10, core.y, 'Sagittarius A*', '', C.bone);
     }
 
-    display(c, 15, 700, 'normal');
+    display(c, 15);
     c.textAlign = 'center';
     c.fillStyle = C.dim;
     c.fillText(regionName([focus.x, focus.y, focus.z]), w / 2, h - 34);
@@ -1168,7 +1168,7 @@ export class StarMap {
         else this.label(s.x - 26, s.y + 20, 'You', '', C.acid, false, 13);
       }
     }
-    mono(c, 11);
+    small(c, 11);
     c.textAlign = 'center';
     c.fillStyle = C.dim;
     c.fillText(`View ${formatDistance(zoom)} across`, w / 2, h - 30);

@@ -55,8 +55,7 @@ if (game) {
   });
   Promise.all([
     g.load((progress, status) => ui.set({ progress, status })),
-    document.fonts.load('800 20px "Anybody Variable"'),
-    document.fonts.load('400 20px "Martian Mono Variable"'),
+    document.fonts.load('600 20px "Saira Variable"'),
   ])
     .then(() => {
       const hud = new Hud(hudCanvas);

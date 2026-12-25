@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import '@fontsource-variable/anybody/wdth.css';
-import '@fontsource-variable/martian-mono/wdth.css';
+import '@fontsource-variable/saira/wdth.css';
 import './styles.css';
 import type { Game } from '../game/game.ts';
 import { desktop } from '../core/desktop.ts';

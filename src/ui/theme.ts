@@ -11,19 +11,21 @@ export const C = {
   pink: '#ff2e88',
 } as const;
 
-export type Stretch = 'ultra-condensed' | 'normal' | 'ultra-expanded';
+const FAMILY = '"Saira Variable", sans-serif';
 
-/** Sets a canvas font in one of the two families. */
+/** Headings and big figures on a canvas. Wide is for single words that should stand out. */
 export function display(
   c: CanvasRenderingContext2D,
   size: number,
-  weight = 800,
-  stretch: Stretch = 'normal',
+  weight = 600,
+  stretch: 'normal' | 'expanded' = 'normal',
 ): void {
-  c.font = `${weight} ${size}px "Anybody Variable", sans-serif`;
-  c.fontStretch = stretch === 'ultra-condensed' ? 'condensed' : stretch;
+  c.font = `${weight} ${size}px ${FAMILY}`;
+  c.fontStretch = stretch;
 }
-export function mono(c: CanvasRenderingContext2D, size: number, weight = 500): void {
-  c.font = `${weight} ${size}px "Martian Mono Variable", monospace`;
-  c.fontStretch = 'ultra-condensed';
+
+/** Small print on a canvas. */
+export function small(c: CanvasRenderingContext2D, size: number, weight = 500): void {
+  c.font = `${weight} ${size * 1.12}px ${FAMILY}`;
+  c.fontStretch = 'normal';
 }
