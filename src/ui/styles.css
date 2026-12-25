@@ -145,6 +145,13 @@ button:disabled {
   opacity: 0;
   pointer-events: none;
 }
+.menu .needs {
+  max-width: 34rem;
+  margin: auto 0;
+  padding: 0.9rem 1.1rem;
+  background: rgb(11 10 13 / 0.8);
+  border-left: 3px solid var(--acid);
+}
 .menu .wordmark {
   animation: wide-in 1.5s cubic-bezier(0.16, 1, 0.3, 1) both;
   transform-origin: left;
@@ -844,5 +851,17 @@ th {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+@media (max-height: 520px) {
+  .menu {
+    gap: 0.8rem;
+    overflow-y: auto;
+  }
+  .menu .wordmark {
+    font-size: 3rem;
+  }
+  .menu .needs {
+    margin: 0;
   }
 }

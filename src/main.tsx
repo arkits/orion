@@ -34,7 +34,8 @@ try {
     height: pipeline.height,
   });
 } catch (error) {
-  report(error, 'graphics start');
+  // Vercel's preview bot has no WebAssembly and would report every deploy.
+  if (MeshoptDecoder.supported) report(error, 'graphics start');
   ui.set({
     error:
       'Orion needs WebGL 2 and WebAssembly. Turn on hardware acceleration, or try a current Chrome, Edge or Firefox.',

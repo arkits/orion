@@ -96,12 +96,34 @@ function Wordmark() {
   );
 }
 
+/** True on phones and tablets, which have no way to fly until a gamepad joins. */
+function useTouchOnly(): boolean {
+  const [bare, setBare] = useState(false);
+  useEffect(() => {
+    const check = () =>
+      setBare(
+        matchMedia('(pointer: coarse)').matches &&
+          !matchMedia('(any-pointer: fine)').matches &&
+          !navigator.getGamepads?.().some(Boolean),
+      );
+    check();
+    window.addEventListener('gamepadconnected', check);
+    window.addEventListener('gamepaddisconnected', check);
+    return () => {
+      window.removeEventListener('gamepadconnected', check);
+      window.removeEventListener('gamepaddisconnected', check);
+    };
+  }, []);
+  return bare;
+}
+
 function MainMenu({ game }: { game: Game }) {
   const { hasSave } = useUi();
   const [asking, setAsking] = useState(false);
   const [name, setName] = useState('');
   const [leaving, setLeaving] = useState(false);
   const saved = hasSave ? loadProfile() : null;
+  const touchOnly = useTouchOnly();
   const go = (fresh: boolean) => {
     setLeaving(true);
     void game.start(fresh, name.trim() || 'Pilot');
@@ -109,6 +131,12 @@ function MainMenu({ game }: { game: Game }) {
   return (
     <main className={`menu ${leaving ? 'leaving' : ''}`}>
       <Wordmark />
+      {touchOnly ? (
+        <p className="needs">
+          Orion is flown with a keyboard and mouse, or a gamepad. Connect one, or open this page on
+          a computer.
+        </p>
+      ) : null}
       {asking ? (
         <form
           className="newgame"

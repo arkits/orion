@@ -52,7 +52,8 @@ export class Audio {
       if (this.context.state === 'suspended') void this.context.resume();
       return;
     }
-    const c = new AudioContext({ latencyHint: 'interactive' });
+    // A fixed rate, because the device's own can change under us, for one when headphones go in.
+    const c = new AudioContext({ latencyHint: 'interactive', sampleRate: 44100 });
     this.context = c;
     this.master = c.createGain();
     const limiter = c.createDynamicsCompressor();

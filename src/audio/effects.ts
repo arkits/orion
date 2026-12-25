@@ -133,7 +133,11 @@ export class SoundEffects {
       }
     }
     this.room = c.createConvolver();
-    this.room.buffer = tail;
+    try {
+      this.room.buffer = tail;
+    } catch {
+      // Without its impulse the convolver is silent, which only costs the echo.
+    }
     const wet = c.createGain();
     wet.gain.value = 0.32;
     this.room.connect(wet).connect(out.effects);
