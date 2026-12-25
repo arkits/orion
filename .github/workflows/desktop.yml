@@ -1,0 +1,50 @@
+name: Desktop
+
+# Builds the Windows, macOS and Linux games. Runs for version tags, or by hand.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, flag: --linux }
+          - { os: windows-latest, flag: --win }
+          - { os: macos-latest, flag: --mac }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      ORION_ENV: desktop
+      ORION_RELEASE: ${{ github.sha }}
+      # Unsigned until there are certificates to sign with.
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm ci
+        working-directory: desktop
+      - run: npx electron-builder ${{ matrix.flag }}
+        working-directory: desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orion-${{ matrix.os }}
+          path: |
+            desktop/out/*.zip
+            desktop/out/*.tar.gz
+          retention-days: 14
+          compression-level: 0

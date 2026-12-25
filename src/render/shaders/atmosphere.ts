@@ -278,7 +278,14 @@ float cloudDensity(vec3 dir, float h, float lod) {
   // A sky that is overcast all round is a smooth deck, not heaps.
   float heap = 1.0 - 0.72 * smoothstep(0.75, 0.95, uCloudCoverage);
   float d = cover * profile - (1.0 - base) * 0.46 * heap;
-  if (d <= 0.0) return d - 0.12;
+  // A thin veil of ice drifts over and between the heaps.
+  float veil = smoothstep(0.1, 0.65, cover) * smoothstep(0.6, 0.72, y) * smoothstep(1.0, 0.86, y) * heap;
+  if (veil > 0.0) {
+    float s = textureLod(tCloudNoise, p * vec3(0.45, 1.3, 0.45) + 0.4, max(0.0, lod - 1.0)).r;
+    float f = textureLod(tCloudNoise, p * vec3(2.1, 5.0, 2.1), max(0.0, lod + 1.2)).r;
+    veil *= smoothstep(0.5, 0.95, s * 0.65 + f * 0.45) * mix(0.03, 0.085, smoothstep(-3.0, -1.0, lod));
+  }
+  if (d <= 0.0) return veil > 0.002 ? veil : d - 0.12;
   // Heaps a kilometre across, and smaller ones on their backs.
   vec3 q = p * 2.4 + base * 0.12;
   d -= (1.0 - textureLod(tCloudNoise, q, max(0.0, lod + 1.3)).g) * 0.46 * heap;
@@ -289,7 +296,7 @@ float cloudDensity(vec3 dir, float h, float lod) {
     // Billows on top, torn wisps underneath.
     d -= mix(e, 1.0 - e, smoothstep(0.05, 0.3, y)) * 0.3 * heap * (1.0 - 0.6 * smoothstep(0.1, 0.5, d));
   }
-  return min(d * 4.5, 1.0);
+  return max(min(d * 4.5, 1.0), veil);
 }
 
 void main() {
@@ -347,7 +354,7 @@ void main() {
           float lod = log2(max(0.001, t * uPixelAngle / 328.0));
           float d = cloudDensity(uToBody * up, h, lod);
           // Short steps inside cloud, longer ones the further it is.
-          float dt = stride * (d > 0.0 ? 0.25 : clamp(-d * 4.0, 0.25, 1.0));
+          float dt = stride * (d > 0.0 ? (d < 0.09 ? 0.5 : 0.25) : clamp(-d * 4.0, 0.25, 1.0));
           if (d <= 0.001) {
             t += dt;
             continue;
@@ -369,7 +376,7 @@ void main() {
           // Two scattering octaves keep thick cloud from going black.
           float lit = exp(-tau) * phase + exp(-tau * 0.24) * 0.055 + exp(-tau * 0.06) * 0.02;
           float powder = 1.0 - 0.55 * exp(-d * 5.0);
-          vec3 sun = sunTransmittance(h, ms) * uSunLight * lit * powder * 3.1;
+          vec3 sun = sunTransmittance(h, ms) * uSunLight * lit * powder * 2.7;
           float y = (h - uCloudShell.x) / thick;
           vec3 sky = skyIrradiance(ms) * uSunLight * (0.28 + 0.5 * y) / PI * 1.3;
           float clear = exp(-ext * dt);

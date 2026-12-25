@@ -7,6 +7,7 @@ import {
   type Action,
   type Bindings,
 } from '../core/input.ts';
+import { desktop } from '../core/desktop.ts';
 import type { Game } from '../game/game.ts';
 import { PRESETS, type Preset, type Settings } from '../settings.ts';
 import { allowTelemetry } from '../telemetry.ts';
@@ -63,6 +64,9 @@ export function SettingsPanel({ game, onClose }: { game: Game; onClose: () => vo
                   })
                 }
               />
+            </Row>
+            <Row name="Full screen">
+              <FullScreen />
             </Row>
             <Row name="Resolution scale">
               <StepSlider
@@ -339,6 +343,23 @@ const GROUPS: [string, Action[]][] = [
   ],
   ['Pilot', ['camera', 'freelook', 'lights', 'interact', 'leaveSeat', 'jump', 'journal', 'pause']],
 ];
+
+function FullScreen() {
+  const [query] = useState(() => matchMedia('(display-mode: fullscreen)'));
+  const [on, setOn] = useState(query.matches);
+  useEffect(() => {
+    const look = () => setOn(query.matches);
+    query.addEventListener('change', look);
+    return () => query.removeEventListener('change', look);
+  }, [query]);
+  const change = (want: boolean) => {
+    if (want === on) return;
+    if (desktop) desktop.fullscreen();
+    else if (want) void document.documentElement.requestFullscreen().catch(() => {});
+    else void document.exitFullscreen().catch(() => {});
+  };
+  return <Toggle label="Full screen" value={on} onChange={change} />;
+}
 
 const PAD_HELP: Action[] = [
   ...(['strafeUp', 'strafeDown', 'boost', 'stop', 'cruise', 'fold', 'autoland', 'gear'] as const),

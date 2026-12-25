@@ -1,9 +1,16 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc", "import", "react"],
-  "categories": { "correctness": "error", "suspicious": "warn" },
-  "env": { "browser": true, "node": true, "es2024": true },
-  "ignorePatterns": ["dist/**", "node_modules/**", "public/**", "art/**"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2024": true
+  },
+  "ignorePatterns": ["dist/**", "node_modules/**", "public/**", "art/**", "desktop/out/**"],
   "rules": {
     "unicorn/consistent-function-scoping": "off",
     "no-underscore-dangle": "off",
@@ -14,6 +21,12 @@
     "unicorn/prefer-add-event-listener": "off",
     "react/react-in-jsx-scope": "off",
     "import/no-unassigned-import": "off",
-    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }]
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ]
   }
 }

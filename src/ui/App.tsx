@@ -3,6 +3,7 @@ import '@fontsource-variable/anybody/wdth.css';
 import '@fontsource-variable/martian-mono/wdth.css';
 import './styles.css';
 import type { Game } from '../game/game.ts';
+import { desktop } from '../core/desktop.ts';
 import { formatCredits } from '../core/math.ts';
 import { loadProfile } from '../game/save.ts';
 import { Belt, Shell, useClicks } from './bits.tsx';
@@ -159,6 +160,9 @@ function MainMenu({ game }: { game: Game }) {
             { label: 'Settings', steps: '..x...x...x...x.', run: () => game.open('settings') },
             { label: 'Controls', steps: 'x.xx.xx.x.xx.x.x', run: () => game.open('controls') },
             { label: 'Credits', steps: '....x.......x...', run: () => game.open('credits') },
+            ...(desktop
+              ? [{ label: 'Quit', steps: 'x...............', run: () => desktop!.quit() }]
+              : []),
           ]}
         />
       )}
