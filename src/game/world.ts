@@ -49,6 +49,10 @@ export class World {
   private dots: Points<BufferGeometry, ShaderMaterial>;
   private epoch = 0;
   time = 0;
+  /** 1 while the camera is in a hangar, where the sky does not reach. */
+  indoors = 0;
+  /** Fades the sky out, for jumps. */
+  dim = 1;
   /** Nearest body and the camera's height above its ground. */
   nearest: { body: Body; altitude: number; planet: Planet | null } | null = null;
   /** Sunlight reaching the camera, and the sky light around it. */
@@ -348,7 +352,7 @@ export class World {
   }
 
   private readonly scratch = new Vector3();
-  private readonly ambientFloor = new Vector3(0.012, 0.014, 0.02);
+  private readonly ambientFloor = new Vector3(0.085, 0.105, 0.16);
 
   private updateLight(camera: Vector3, nearest: Body | null, airs: AirView[]): void {
     const l = this.light;
@@ -401,15 +405,18 @@ export class World {
       shine.y + base * 0.7,
       shine.z + base * 0.75,
     );
-    this.fill.intensity = 1;
+    const { indoors } = this;
+    this.fill.intensity = 1 - indoors * 0.9;
+    this.pipeline.scene.environmentIntensity = 14 * (1 - indoors * 0.95);
     // Set the camera like a photographer would: sunlit scenes stop down, night opens up.
-    const lit = Math.max(peak * 0.9, skyPeak);
+    const lit = Math.max(peak * 0.9, skyPeak) * (1 - indoors * 0.82);
     const look = this.pipeline.look;
     look.exposureMax = clamp(5.2 / (lit + 1.6), 0.24, 2.6);
     look.exposureMin = look.exposureMax * 0.22;
     const gain =
       clamp(0.62 / look.exposureMax, 0.2, 3.4) *
-      (this.system!.stars[0]!.spectral === 'X' ? 0.035 : 1);
+      (this.system!.stars[0]!.spectral === 'X' ? 0.035 : 1) *
+      this.dim;
     this.sky.dome.material.uniforms.uGain!.value = gain;
     this.sky.stars.material.uniforms.uGain!.value = gain;
   }
@@ -426,6 +433,10 @@ export class World {
     this.sun.castShadow = mapSize > 0;
     this.sun.target.position.copy(center);
     this.sun.position.copy(center).addScaledVector(this.light.dir, 260);
+    // One texel of slope needs one texel of offset, or flat floors stripe.
+    const texel = (halfSize * 2) / Math.max(mapSize, 1);
+    s.normalBias = 0.02 + texel * 1.6;
+    s.bias = (this.pipeline.reversed ? 1 : -1) * (0.00012 + texel * 0.0025);
     const c = s.camera;
     c.left = c.bottom = -halfSize;
     c.right = c.top = halfSize;

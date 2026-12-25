@@ -14,6 +14,8 @@ export interface ChunkData {
   extra: Float32Array;
   center: [number, number, number];
   radius: number;
+  /** How far the skirt hangs below the edge. */
+  skirt: number;
   minHeight: number;
   maxHeight: number;
 }
@@ -144,7 +146,9 @@ export function buildChunk(
   const step = size / N;
   const spacing = (step * R * Math.PI) / 4;
   faceToDir(face, u0 + size / 2, v0 + size / 2, dir);
-  const mid = Math.max(0, terrain.height(dir.x, dir.y, dir.z, spacing));
+  // Dry worlds have ground far below their datum; centring on it keeps bounds tight.
+  const ground = terrain.height(dir.x, dir.y, dir.z, spacing);
+  const mid = terrain.hasSea ? Math.max(0, ground) : ground;
   const center: [number, number, number] = [
     dir.x * (R + mid),
     dir.y * (R + mid),
@@ -268,7 +272,8 @@ export function buildChunk(
     cover: coverOut,
     extra,
     center,
-    radius: Math.sqrt(radius) + drop,
+    radius: Math.sqrt(radius),
+    skirt: drop,
     minHeight,
     maxHeight,
   };

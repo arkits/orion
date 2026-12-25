@@ -65,7 +65,7 @@ vec4 galaxyMedium(vec3 p, sampler3D noise) {
   float bar = 9.5 * exp(-sqrt(dot(b, b) + p.y * p.y / 2.89) * 1.55);
   float core = 60.0 * exp(-length(p) / 0.35);
   vec3 light = vec3(1.0, 0.88, 0.76) * thin * thin * (0.7 + 0.4 * arm);
-  light += vec3(0.6, 0.78, 1.25) * young * 4.2;
+  light += vec3(0.72, 0.82, 1.12) * young * 2.6;
   light += vec3(1.3, 0.34, 0.5) * young * smoothstep(0.66, 0.9, n2 * 0.7 + n3 * 0.35) * 3.2;
   light += vec3(1.0, 0.78, 0.52) * (bar + core) * 0.85;
   float lane = armStrength(p, 1.1) * 1.1 + 0.25;

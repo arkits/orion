@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orion</title>
+    <meta
+      name="description"
+      content="An open-world space simulator in a 1:1 scale Milky Way. Fly, land, mine, trade and fight."
+    />
+    <meta name="theme-color" content="#0b0a0d" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #0b0a0d;
+        overflow: hidden;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #hud {
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <canvas id="hud"></canvas>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

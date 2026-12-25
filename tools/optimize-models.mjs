@@ -6,7 +6,7 @@
  */
 import { copyFile, mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { NodeIO } from '@gltf-transform/core';
+import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { dedup, prune, quantize, reorder, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
@@ -27,7 +27,8 @@ for (const file of await readdir(from)) {
   }
   const doc = await io.read(join(from, file));
   await doc.transform(
-    dedup(),
+    // Materials keep their names, because the game drives them by name.
+    dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.TEXTURE] }),
     prune({ keepLeaves: true, keepAttributes: false }),
     weld(),
     reorder({ encoder: MeshoptEncoder }),

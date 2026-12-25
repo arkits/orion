@@ -1,0 +1,848 @@
+:root {
+  --ink: #0b0a0d;
+  --ink2: #17151b;
+  --bone: #e9e4d4;
+  --dim: rgb(233 228 212 / 0.62);
+  --line: rgb(233 228 212 / 0.16);
+  --acid: #d4ff3a;
+  --red: #ff3b22;
+  --amber: #ffb000;
+  --ice: #7fe0e0;
+  --pink: #ff2e88;
+  --display: 'Anybody Variable', sans-serif;
+  --mono: 'Martian Mono Variable', ui-monospace, monospace;
+  font-family: var(--mono);
+  font-stretch: 75%;
+  font-size: clamp(12px, 0.86vw, 17px);
+  line-height: 1.55;
+  color: var(--bone);
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+#root {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  user-select: none;
+}
+#root > * {
+  pointer-events: auto;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dd {
+  margin: 0;
+}
+button,
+input {
+  font: inherit;
+  font-stretch: inherit;
+  color: inherit;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--acid);
+  outline-offset: 3px;
+}
+
+.belt {
+  fill: var(--acid);
+  height: 1em;
+  width: auto;
+  flex: none;
+}
+
+/* Step cells: the slider, the gauges and the menu lanes. */
+.cells {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 3px;
+  height: 1.7rem;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.cells i {
+  background: rgb(233 228 212 / 0.1);
+  transition: background 90ms;
+}
+.cells i:nth-child(4n + 1) {
+  background: rgb(233 228 212 / 0.17);
+}
+.cells i.on {
+  background: var(--acid);
+}
+.cells.mini {
+  height: 0.62rem;
+  gap: 2px;
+  cursor: default;
+}
+.cells.wide {
+  width: min(38rem, 70vw);
+  height: 2.4rem;
+  cursor: default;
+}
+
+/* Loading */
+.loading {
+  position: fixed;
+  inset: 0;
+  background: var(--ink);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 1.4rem;
+  padding: 4.5vw;
+}
+.loading p {
+  color: var(--dim);
+}
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 0.16em;
+  font: 900 clamp(4rem, 11.5vw, 15rem) / 0.8 var(--display);
+  font-stretch: 150%;
+  letter-spacing: -0.045em;
+  text-transform: uppercase;
+}
+.wordmark .belt {
+  height: 0.5em;
+}
+
+/* Main menu */
+.menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 3.4vw 4.5vw 3.6vw;
+  background: linear-gradient(
+    90deg,
+    rgb(11 10 13 / 0.72),
+    rgb(11 10 13 / 0.1) 52%,
+    transparent 70%
+  );
+  transition: opacity 0.45s;
+}
+.menu.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+.menu .wordmark {
+  animation: wide-in 1.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: left;
+}
+@keyframes wide-in {
+  from {
+    font-stretch: 50%;
+    opacity: 0;
+  }
+}
+.sequencer {
+  width: min(47rem, 92vw);
+}
+.track {
+  display: grid;
+  grid-template-columns: 15.5rem 1fr;
+  align-items: center;
+  gap: 1.4rem;
+  height: 4.1rem;
+  border-top: 1px solid var(--line);
+  animation: row-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) calc(var(--row) * 70ms + 250ms) both;
+}
+.track:last-child {
+  border-bottom: 1px solid var(--line);
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateX(-1.6rem);
+  }
+}
+.track .label {
+  text-align: left;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  white-space: nowrap;
+}
+.track .label b {
+  font: 800 1.95rem / 1 var(--display);
+  font-stretch: 62%;
+  transition:
+    font-stretch 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.12s;
+}
+.track .label small {
+  color: var(--dim);
+  font-size: 0.82rem;
+  margin-top: 0.3rem;
+}
+.track .label:hover b,
+.track .label:focus-visible b {
+  font-stretch: 122%;
+  color: var(--acid);
+}
+.track .label:focus-visible {
+  outline: none;
+}
+.lane {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 3px;
+  height: 1.7rem;
+}
+.step {
+  background: rgb(233 228 212 / 0.08);
+  cursor: pointer;
+}
+.step:nth-child(4n + 1) {
+  background: rgb(233 228 212 / 0.14);
+}
+.step.on {
+  background: rgb(233 228 212 / 0.5);
+}
+.step.now {
+  background: rgb(233 228 212 / 0.26);
+}
+.step.on.now {
+  background: var(--acid);
+}
+.track:has(.label:hover) .step.on,
+.track:has(.label:focus-visible) .step.on {
+  background: var(--acid);
+}
+.newgame {
+  width: min(34rem, 90vw);
+  display: grid;
+  gap: 0.9rem;
+}
+.newgame label {
+  color: var(--dim);
+}
+.newgame input {
+  background: rgb(11 10 13 / 0.6);
+  border: 0;
+  border-bottom: 3px solid var(--acid);
+  padding: 0.5rem 0.8rem;
+  font: 800 2.4rem / 1.1 var(--display);
+  outline: none;
+  user-select: text;
+}
+.newgame p {
+  color: var(--amber);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+}
+.big {
+  background: var(--acid);
+  color: var(--ink);
+  font: 800 1.35rem / 1 var(--display);
+  padding: 0.85rem 1.5rem 0.75rem;
+}
+.big:hover:not(:disabled) {
+  background: var(--bone);
+}
+.big:disabled {
+  opacity: 0.5;
+}
+.plain {
+  color: var(--bone);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.35em;
+}
+.plain:hover {
+  color: var(--acid);
+}
+.plain.danger:hover {
+  color: var(--red);
+}
+.pause {
+  background: linear-gradient(90deg, rgb(11 10 13 / 0.9), rgb(11 10 13 / 0.55));
+}
+.paused {
+  font: 900 clamp(3rem, 8vw, 10rem) / 0.8 var(--display);
+  font-stretch: 150%;
+  letter-spacing: -0.04em;
+}
+
+/* Death and faults */
+.death,
+.fault {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 1.3rem;
+  padding: 4.5vw;
+  background: linear-gradient(0deg, rgb(20 4 3 / 0.92), rgb(20 4 3 / 0.25));
+  animation: fade 0.8s both;
+}
+.death h1,
+.fault h1 {
+  font: 900 clamp(3rem, 8.5vw, 11rem) / 0.86 var(--display);
+  font-stretch: 130%;
+  letter-spacing: -0.04em;
+  color: var(--red);
+  max-width: 12ch;
+}
+.death p,
+.fault p {
+  max-width: 52ch;
+}
+.fault {
+  background: var(--ink);
+}
+.fault .belt {
+  height: 3rem;
+  fill: var(--red);
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Panels */
+.shell {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: rgb(11 10 13 / 0.86);
+  animation: fade 0.16s both;
+}
+.shell > header {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  padding: 1.7rem 3.4vw 1.4rem;
+  border-bottom: 1px solid var(--line);
+}
+.shell > header .belt {
+  height: 1.5rem;
+}
+.shell h2 {
+  font: 900 2.7rem / 0.9 var(--display);
+  font-stretch: 112%;
+  letter-spacing: -0.025em;
+}
+.shell .aside {
+  margin-left: auto;
+  display: flex;
+  gap: 1.8rem;
+  align-items: baseline;
+  color: var(--dim);
+}
+.shell .aside b {
+  font: 800 1.6rem / 1 var(--display);
+  color: var(--acid);
+}
+.close {
+  margin-left: 1.2rem;
+}
+.close:hover {
+  color: var(--acid);
+}
+kbd {
+  font: inherit;
+  background: var(--bone);
+  color: var(--ink);
+  padding: 0.1rem 0.45rem;
+  margin-left: 0.4rem;
+}
+.shell > .body {
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1fr;
+  min-height: 0;
+}
+.settings > .body,
+.port > .body {
+  grid-template-columns: 15rem 1fr;
+}
+.tabs {
+  display: flex;
+  flex-direction: column;
+  padding: 1.6rem 0 1.6rem 3.4vw;
+  border-right: 1px solid var(--line);
+}
+.tabs button {
+  text-align: left;
+  padding: 0.6rem 0;
+  font: 800 1.5rem / 1 var(--display);
+  font-stretch: 66%;
+  color: var(--dim);
+  transition: font-stretch 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.tabs button:hover {
+  color: var(--bone);
+}
+.tabs button.on {
+  color: var(--acid);
+  font-stretch: 104%;
+}
+.pane,
+.journal .columns,
+.prose,
+.shell > .body > .bindings {
+  overflow: auto;
+  padding: 1.6rem 3.4vw 3rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+}
+.setting {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(16rem, 30rem);
+  gap: 2rem;
+  align-items: center;
+  padding: 0.72rem 0;
+  border-bottom: 1px solid var(--line);
+  max-width: 66rem;
+}
+.setting b {
+  font-weight: 500;
+  display: block;
+}
+.setting small {
+  color: var(--dim);
+  display: block;
+  font-size: 0.86rem;
+}
+.setting > button,
+.job button,
+.market button,
+.yard button,
+.lots button,
+.binding button,
+.mapinfo button.act {
+  background: rgb(233 228 212 / 0.12);
+  padding: 0.42rem 0.95rem;
+  white-space: nowrap;
+}
+.setting > button {
+  justify-self: end;
+}
+.setting > button:hover:not(:disabled),
+.job button:not(.plain):hover,
+.market button:hover:not(:disabled),
+.yard button:hover:not(:disabled),
+.lots button:hover,
+.binding button:hover,
+.mapinfo button.act:hover:not(:disabled) {
+  background: var(--acid);
+  color: var(--ink);
+}
+.setting > button:disabled,
+.market button:disabled,
+.yard button:disabled {
+  opacity: 0.4;
+}
+.slider {
+  display: grid;
+  grid-template-columns: 1fr 4.4rem;
+  gap: 1rem;
+  align-items: center;
+}
+.slider output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.choice {
+  display: flex;
+  gap: 3px;
+}
+.choice button {
+  flex: 1;
+  padding: 0.38rem 0.6rem;
+  background: rgb(233 228 212 / 0.1);
+}
+.choice button:hover {
+  background: rgb(233 228 212 / 0.24);
+}
+.choice button.on {
+  background: var(--acid);
+  color: var(--ink);
+}
+.bindings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 1.6rem 3.4rem;
+  padding-top: 1.6rem;
+  align-content: start;
+}
+.bindings p {
+  color: var(--dim);
+  margin-bottom: 1rem;
+}
+h3 {
+  font: 800 1.3rem / 1.1 var(--display);
+  font-stretch: 84%;
+  margin-bottom: 0.8rem;
+}
+.binding {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.24rem 0;
+}
+.binding button {
+  min-width: 5.4rem;
+  text-align: center;
+}
+.binding button.listening {
+  background: var(--amber);
+  color: var(--ink);
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 3.4vw;
+  align-content: start;
+}
+.columns.two {
+  grid-template-columns: 1fr 1fr;
+}
+.columns .setting {
+  grid-template-columns: 1fr auto;
+}
+.columns h3:not(:first-child) {
+  margin-top: 1.8rem;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+td,
+th {
+  text-align: left;
+  padding: 0.42rem 0.5rem 0.42rem 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+}
+th {
+  color: var(--dim);
+  font-size: 0.86rem;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding-right: 1.1rem;
+}
+.market {
+  max-width: 74rem;
+}
+.market tr.held td:first-child {
+  color: var(--acid);
+}
+.trend {
+  display: grid;
+  grid-template-columns: repeat(16, 0.42rem);
+  gap: 2px;
+}
+.trend i {
+  height: 0.85rem;
+  background: rgb(233 228 212 / 0.1);
+}
+.trend i:nth-child(9) {
+  box-shadow: -2px 0 0 -1px var(--dim);
+}
+.trend .cheap {
+  background: var(--ice);
+}
+.trend .dear {
+  background: var(--amber);
+}
+.lots {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 1rem;
+  color: var(--dim);
+}
+.lots span {
+  margin-right: 1rem;
+}
+.lots button.on {
+  background: var(--acid);
+  color: var(--ink);
+}
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(25rem, 1fr));
+  gap: 0 3rem;
+}
+.job {
+  padding: 1.1rem 0;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 0.55rem;
+  align-content: space-between;
+}
+.job h4,
+.yard h4 {
+  font: 800 1.45rem / 1.08 var(--display);
+  font-stretch: 78%;
+}
+.job.bounty h4 {
+  color: var(--pink);
+}
+.job p,
+.yard p {
+  color: var(--dim);
+}
+.job .row b {
+  color: var(--acid);
+  font-weight: 500;
+}
+.job .row span {
+  color: var(--dim);
+}
+.job .row button {
+  margin-left: auto;
+}
+.job .row .plain {
+  background: none;
+  padding: 0;
+}
+.job .row .plain + .plain {
+  margin-left: 0;
+}
+.yard {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2.4vw;
+  height: 100%;
+}
+.yard article {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  border-top: 0.5rem solid var(--ship);
+  padding-top: 1.1rem;
+}
+.yard h4 {
+  font-size: 2.6rem;
+  font-stretch: 118%;
+  letter-spacing: -0.03em;
+}
+.yard small {
+  color: var(--ship);
+  font-size: 1rem;
+}
+.yard .on {
+  background: var(--ship) !important;
+}
+.yard dl {
+  display: grid;
+  gap: 0.34rem;
+  margin: 0.6rem 0;
+}
+.yard dl > div {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  align-items: center;
+}
+.yard dt {
+  color: var(--dim);
+}
+.yard button {
+  padding: 0.8rem;
+}
+.prose {
+  max-width: 62rem;
+}
+.prose p {
+  max-width: 62ch;
+  margin-bottom: 1.6rem;
+}
+.prose dl {
+  display: grid;
+  grid-template-columns: 15rem 1fr;
+  gap: 0.6rem 1.6rem;
+}
+.prose dt {
+  color: var(--dim);
+}
+.empty {
+  color: var(--dim);
+}
+
+/* Star map */
+.map {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.map > * {
+  pointer-events: auto;
+}
+.mapstage {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+}
+.maphead {
+  position: absolute;
+  top: 1.7rem;
+  left: 3.4vw;
+  display: grid;
+  gap: 0.9rem;
+  width: 25rem;
+}
+.maphead h2 {
+  font: 900 2.7rem / 0.9 var(--display);
+  font-stretch: 112%;
+  letter-spacing: -0.025em;
+}
+.maphead input {
+  background: rgb(11 10 13 / 0.7);
+  border: 0;
+  border-bottom: 2px solid var(--line);
+  padding: 0.55rem 0.7rem;
+  outline: none;
+  user-select: text;
+}
+.maphead input:focus {
+  border-color: var(--acid);
+}
+.results {
+  background: rgb(11 10 13 / 0.8);
+  max-height: 46vh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.results button {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.42rem 0.7rem;
+  text-align: left;
+}
+.results button:hover,
+.results button.on {
+  background: rgb(233 228 212 / 0.14);
+}
+.results button.child {
+  padding-left: 1.8rem;
+}
+.results span {
+  color: var(--dim);
+  white-space: nowrap;
+}
+.mapinfo {
+  position: absolute;
+  right: 3.4vw;
+  top: 4.8rem;
+  width: 24rem;
+  background: rgb(11 10 13 / 0.8);
+  padding: 1.3rem 1.4rem 1.4rem;
+  display: grid;
+  gap: 0.8rem;
+  border-top: 0.4rem solid var(--acid);
+}
+.mapinfo h3 {
+  font-size: 2rem;
+  margin: 0;
+}
+.mapinfo p {
+  color: var(--dim);
+}
+.mapinfo table td {
+  padding: 0.28rem 0;
+}
+.mapinfo button.act {
+  background: var(--acid);
+  color: var(--ink);
+  padding: 0.75rem;
+  font: 800 1.2rem / 1 var(--display);
+}
+.mapinfo button.act:hover:not(:disabled) {
+  background: var(--bone);
+}
+.mapinfo button.act:disabled {
+  background: rgb(233 228 212 / 0.14);
+  color: var(--dim);
+}
+.mapclose {
+  position: absolute;
+  right: 3.4vw;
+  top: 1.7rem;
+}
+.maphelp {
+  position: absolute;
+  left: 3.4vw;
+  bottom: 1.8rem;
+  color: var(--dim);
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .columns,
+  .columns.two,
+  .yard {
+    grid-template-columns: 1fr;
+  }
+  .settings > .body,
+  .port > .body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .tabs {
+    flex-direction: row;
+    gap: 1.2rem;
+    padding: 0.4rem 3.4vw;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .shell .aside {
+    display: none;
+  }
+  .close {
+    margin-left: auto;
+  }
+  .setting {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+  .track {
+    grid-template-columns: 11rem 1fr;
+  }
+  .mapinfo {
+    top: auto;
+    bottom: 1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -90,7 +90,7 @@ export class Pipeline {
     fadeColor: new Vector3(0, 0, 0),
     exposureMin: 0.04,
     exposureMax: 3.2,
-    key: 0.115,
+    key: 0.165,
     vignette: 0.75,
   };
   private sceneTarget!: WebGLRenderTarget;
@@ -279,8 +279,9 @@ export class Pipeline {
     return this.airPass;
   }
 
-  render(info: FrameInfo): void {
-    const { renderer: r, camera, view } = this;
+  /** Draws a frame. The star map passes its own scene and camera. */
+  render(info: FrameInfo, scene = this.scene, camera = this.camera): void {
+    const { renderer: r, view } = this;
     const s = this.settings;
     this.frame++;
     r.info.reset();
@@ -291,7 +292,7 @@ export class Pipeline {
     r.setRenderTarget(this.sceneTarget);
     r.setClearColor(0x000000, 1);
     r.clear();
-    r.render(this.scene, camera);
+    r.render(scene, camera);
 
     const tan = Math.tan((camera.fov * Math.PI) / 360);
     view.uTanHalf.value.set(tan * camera.aspect, tan);

@@ -26,6 +26,8 @@ let sharedIndex: BufferAttribute | null = null;
 let nextWorld = 1;
 
 const MORPH_TIME = 0.45;
+/** Metres of level ground around the middle of a settlement. */
+export const SITE_RADIUS = 210;
 
 class Node {
   children: Node[] | null = null;
@@ -110,6 +112,15 @@ export class Planet {
     map: ArrayBuffer | null,
   ) {
     this.map = map ? new Heightmap(map) : null;
+    if (body.settlements.length && !body.terrain.sites.length) {
+      // Settlements stand on ground levelled to the terrain's own height there.
+      const raw = new Terrain(body.terrain, this.map);
+      body.terrain.sites = body.settlements.map((s) => ({
+        dir: s.dir,
+        radius: SITE_RADIUS,
+        height: Math.max(raw.hasSea ? 6 : -1e9, raw.raw(...s.dir, 40)),
+      }));
+    }
     this.terrain = new Terrain(body.terrain, this.map);
     this.air = body.atmosphere ? new Air(assets.renderer, body.radius, body.atmosphere) : null;
     if (body.clouds)
@@ -240,7 +251,7 @@ export class Planet {
     const split = node.level < this.maxLevel && node.spacing / dist > threshold;
     if (split && node.mesh) {
       if (!node.children) {
-        const h = Math.max(0, node.minHeight);
+        const h = node.minHeight;
         node.children = [0, 1, 2, 3].map(
           (i) =>
             new Node(
@@ -301,7 +312,7 @@ export class Planet {
     g.setAttribute('aColor', new BufferAttribute(data.color, 4, true));
     g.setAttribute('aCover', new BufferAttribute(data.cover, 4, true));
     g.setAttribute('aExtra', new BufferAttribute(data.extra, 2));
-    g.boundingSphere = new Sphere(new Vector3(), data.radius);
+    g.boundingSphere = new Sphere(new Vector3(), data.radius + data.skirt);
     const mesh = new Mesh(g, this.material!);
     const [cx, cy, cz] = data.center;
     mesh.position.set(cx, cy, cz);
