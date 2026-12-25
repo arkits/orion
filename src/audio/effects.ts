@@ -48,6 +48,8 @@ export interface EngineState {
   fold: number;
   heat: number;
   wind: number;
+  /** Speed heard as a rush over the hull, 0..1. */
+  rush: number;
   /** Mining beam: 0 when off, 1 when on. */
   laser: number;
   /** Charge in the rock under the beam, 0..1. */
@@ -243,7 +245,8 @@ export class SoundEffects {
     );
     this.set('fold', s.fold * 1.05 * pulse, (0.8 + s.fold * 0.3) * drift ** 2, 0.2);
     this.set('entry', s.heat * 1.25, 0.8 + s.heat * 0.35, 0.3);
-    this.set('wind', s.wind * 0.75, 0.9 + s.wind * 0.2, 0.6);
+    const blow = Math.max(s.wind * 0.75, s.rush * (s.inside ? 0.62 : 0.85) * near);
+    this.set('wind', blow, 0.9 + s.wind * 0.2 + s.rush * 0.75, s.rush > 0 ? 0.2 : 0.6);
     this.set('laser', s.laser * 0.75, 0.86 + s.charge * 0.22, 0.03);
     this.set('charge', s.laser * s.charge ** 0.7 * 0.8, 0.6 + s.charge * 1.15, 0.05);
     this.set('jetpack', s.jet * 0.6, 0.95 + s.jet * 0.1, 0.05);

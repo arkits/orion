@@ -169,7 +169,7 @@ function Board({ game }: { game: Game }) {
 }
 
 const STATS = [
-  ['Speed', (s: (typeof SHIPS)['mintaka']) => s.speed / 320],
+  ['Speed', (s: (typeof SHIPS)['mintaka']) => s.speed / 400],
   ['Agility', (s: (typeof SHIPS)['mintaka']) => s.turn[0] / 1.3],
   ['Shield', (s: (typeof SHIPS)['mintaka']) => s.shield / 380],
   ['Hull', (s: (typeof SHIPS)['mintaka']) => s.hull / 480],

@@ -26,6 +26,10 @@ let sharedIndex: BufferAttribute | null = null;
 let nextWorld = 1;
 
 const MORPH_TIME = 0.45;
+/** Triangles wider than this many pixels are split; small ones cost far more than they show. */
+const TRIANGLE_PIXELS = 6;
+/** Depth in metres from which the bed no longer shows and the sea can be drawn coarsely. */
+const SEA_DEPTH = -45;
 /** Metres of level ground around the middle of a settlement. */
 export const SITE_RADIUS = 210;
 
@@ -43,6 +47,8 @@ class Node {
   born = 0;
   lastUsed = 0;
   minHeight = 0;
+  /** Nothing but deep water: flat, so it needs few triangles. */
+  sea = false;
 
   constructor(
     readonly face: number,
@@ -219,7 +225,7 @@ export class Planet {
 
     this.wanted.length = 0;
     this.chunksShown = 0;
-    const threshold = frame.pixelAngle * (3.4 / frame.detail);
+    const threshold = frame.pixelAngle * (TRIANGLE_PIXELS / frame.detail);
     for (const root of this.roots) this.visit(root, cam, reach, threshold, frame);
 
     this.wanted.sort((a, b) => b.score - a.score);
@@ -248,7 +254,8 @@ export class Planet {
       return;
     }
     if (!node.mesh) this.want(node, node.spacing / dist + (node.level === 0 ? 1e6 : 0));
-    const split = node.level < this.maxLevel && node.spacing / dist > threshold;
+    const split =
+      node.level < this.maxLevel && node.spacing / dist > (node.sea ? threshold * 8 : threshold);
     if (split && node.mesh) {
       if (!node.children) {
         const h = node.minHeight;
@@ -324,6 +331,8 @@ export class Planet {
     node.cz = cz;
     node.bound = data.radius;
     node.minHeight = data.minHeight;
+    // Coarse chunks could be stepping over an island.
+    node.sea = this.terrain.hasSea && data.top < SEA_DEPTH && node.spacing < 600;
     node.mesh = mesh;
     node.born = time;
     const wrap = (v: number) => ((v % DETAIL_PERIOD) + DETAIL_PERIOD) % DETAIL_PERIOD;

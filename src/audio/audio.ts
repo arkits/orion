@@ -207,6 +207,7 @@ export class Audio {
       fold: 0,
       heat: 0,
       wind: 0,
+      rush: 0,
       laser: 0,
       charge: 0,
       jet: 0,

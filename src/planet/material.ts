@@ -18,8 +18,11 @@ import {
   CLOUD_UNIFORMS,
 } from '../render/shaders/atmosphere.ts';
 
-/** Ground detail repeats inside this many metres, so offsets stay small and exact. */
-export const DETAIL_PERIOD = 2048;
+/**
+ * Ground detail repeats inside this many metres, so offsets stay small and exact. Every
+ * texture scale in the shader has to divide it, or neighbouring chunks do not line up.
+ */
+export const DETAIL_PERIOD = 4096;
 
 const VERT = /* glsl */ `
 #include <common>
@@ -99,16 +102,36 @@ varying vec4 vCover;
 varying float vHeight;
 varying vec3 vView;
 
+// Screen-space slopes of vDetail, taken before any branch.
+vec3 slopeX;
+vec3 slopeY;
+
+// Blend weights for the three projections. Weak ones drop to zero, so they are never sampled.
+vec3 triplanar(vec3 n, float sharp) {
+  vec3 w = pow(abs(n), vec3(sharp));
+  w = max(w / (w.x + w.y + w.z) - 0.04, 0.0);
+  return w / (w.x + w.y + w.z);
+}
+
 // Triplanar normal (xyz) and height (w) from one of the ground textures.
-vec4 ground(sampler2D tex, vec3 p, vec3 w, float scale, vec3 n) {
-  vec4 a = texture2D(tex, p.zy / scale);
-  vec4 b = texture2D(tex, p.xz / scale);
-  vec4 c = texture2D(tex, p.xy / scale);
-  vec2 ta = a.rg * 2.0 - 1.0;
-  vec2 tb = b.rg * 2.0 - 1.0;
-  vec2 tc = c.rg * 2.0 - 1.0;
-  vec3 bump = vec3(0.0, ta.y, ta.x) * w.x + vec3(tb.x, 0.0, tb.y) * w.y + vec3(tc.x, tc.y, 0.0) * w.z;
-  return vec4(bump, a.b * w.x + b.b * w.y + c.b * w.z);
+vec4 ground(sampler2D tex, vec3 p, vec3 w, float scale) {
+  p /= scale;
+  vec3 gx = slopeX / scale;
+  vec3 gy = slopeY / scale;
+  vec4 sum = vec4(0.0);
+  if (w.x > 0.0) {
+    vec3 t = textureGrad(tex, p.zy, gx.zy, gy.zy).rgb;
+    sum += vec4(0.0, t.g * 2.0 - 1.0, t.r * 2.0 - 1.0, t.b) * w.x;
+  }
+  if (w.y > 0.0) {
+    vec3 t = textureGrad(tex, p.xz, gx.xz, gy.xz).rgb;
+    sum += vec4(t.r * 2.0 - 1.0, 0.0, t.g * 2.0 - 1.0, t.b) * w.y;
+  }
+  if (w.z > 0.0) {
+    vec3 t = textureGrad(tex, p.xy, gx.xy, gy.xy).rgb;
+    sum += vec4(t.r * 2.0 - 1.0, t.g * 2.0 - 1.0, 0.0, t.b) * w.z;
+  }
+  return sum;
 }
 
 float ggx(float nh, float a) { float d = nh * nh * (a * a - 1.0) + 1.0; return a * a / (PI * d * d); }
@@ -131,6 +154,8 @@ void main() {
   float f0 = 0.035;
   vec3 glow = vec3(0.0);
   float sunUp = dot(up, uSunDirBody);
+  slopeX = dFdx(vDetail);
+  slopeY = dFdy(vDetail);
 
   #ifdef HAS_COLORMAP
   {
@@ -156,20 +181,27 @@ void main() {
 
   #ifndef GAS
   float detailFade = 1.0 - smoothstep(9000.0, 60000.0, dist);
+  #ifdef HAS_WATER
+  // The bed cannot be seen through deep water.
+  if (vHeight < -45.0) detailFade = 0.0;
+  #endif
   if (detailFade > 0.0) {
-    vec3 w = pow(abs(n), vec3(5.0));
-    w /= w.x + w.y + w.z;
+    vec3 w = triplanar(n, 5.0);
     float mid = 1.0 - smoothstep(300.0, 2400.0, dist);
     float close = 1.0 - smoothstep(20.0, 110.0, dist);
-    vec4 r1 = ground(tRock, vDetail, w, 512.0, n);
-    vec4 r2 = ground(tRock, vDetail, w, 32.0, n);
-    vec4 s1 = ground(tSoil, vDetail, w, 64.0, n);
-    vec4 s2 = ground(tSoil, vDetail, w, 4.0, n);
+    vec4 r1 = ground(tRock, vDetail, w, 512.0);
+    vec4 r2 = vec4(0.0, 0.0, 0.0, 0.5);
+    vec4 s1 = ground(tSoil, vDetail, w, 64.0);
+    vec4 s2 = r2;
+    if (mid > 0.0) {
+      r2 = mix(r2, ground(tRock, vDetail, w, 32.0), mid);
+      s2 = mix(s2, ground(tSoil, vDetail, w, 4.0), mid);
+    }
     float height = mix(s1.w * 0.5 + s2.w * 0.5, r1.w * 0.5 + r2.w * 0.5, 0.5);
     // Rock breaks through where the noise stands proud.
     float stone = smoothstep(0.32, 0.62, rock + (r1.w - 0.5) * 0.75 * detailFade);
-    vec3 bump = mix(s1.xyz * 0.35 + s2.xyz * 0.55 * mid, r1.xyz * 0.95 + r2.xyz * 0.9 * mid, stone);
-    if (close > 0.0) bump += mix(ground(tSoil, vDetail, w, 1.0, n).xyz * 0.55, ground(tRock, vDetail, w, 4.0, n).xyz * 0.8, stone) * close;
+    vec3 bump = mix(s1.xyz * 0.35 + s2.xyz * 0.55, r1.xyz * 0.95 + r2.xyz * 0.9, stone);
+    if (close > 0.0) bump += mix(ground(tSoil, vDetail, w, 1.0).xyz * 0.55, ground(tRock, vDetail, w, 4.0).xyz * 0.8, stone) * close;
     bump *= 1.0 - snow * 0.72;
     n = normalize(n + bump * 0.85 * detailFade);
     float cavity = mix(1.0, 0.6 + 0.8 * height, detailFade * (1.0 - snow * 0.6));
@@ -190,10 +222,9 @@ void main() {
     vec3 bed = albedo * 0.5;
     float murk = 1.0 - exp(-max(0.0, seaDepth) * 0.075);
     #ifdef LAVA
-    vec3 lw = pow(abs(up), vec3(4.0));
-    lw /= lw.x + lw.y + lw.z;
+    vec3 lw = triplanar(up, 4.0);
     vec3 flow = vDetail + uClock * vec3(0.16, 0.11, -0.13);
-    float crust = ground(tRock, flow, lw, 256.0, up).w * 0.62 + ground(tRock, flow, lw, 61.0, up).w * 0.38;
+    float crust = ground(tRock, flow, lw, 256.0).w * 0.62 + ground(tRock, flow, lw, 64.0).w * 0.38;
     // The veins shrink below a pixel far out; settle on their average glow.
     crust = mix(crust, 0.52, smoothstep(3000.0, 16000.0, dist));
     float veins = smoothstep(0.57, 0.38, crust);
@@ -214,19 +245,19 @@ void main() {
     vec3 wave = vec3(0.0);
     float a = 1.0 - smoothstep(200.0, 5000.0, dist);
     float b = 1.0 - smoothstep(3000.0, 60000.0, dist);
-    vec3 w = pow(abs(up), vec3(4.0));
-    w /= w.x + w.y + w.z;
+    vec3 w = triplanar(up, 4.0);
     float s = uClock;
     if (b > 0.0) {
-      wave += (ground(tSoil, vDetail + vec3(s * 1.7, s * 1.1, -s * 1.3), w, 128.0, up).xyz + ground(tSoil, vDetail - vec3(s * 1.2, -s * 0.9, s * 1.9), w, 64.0, up).xyz) * 0.09 * b;
-      wave += ground(tSoil, vDetail + vec3(-s * 0.8, s * 0.6, s * 0.7), w, 16.0, up).xyz * 0.13 * a;
+      wave += (ground(tSoil, vDetail + vec3(s * 1.7, s * 1.1, -s * 1.3), w, 128.0).xyz + ground(tSoil, vDetail - vec3(s * 1.2, -s * 0.9, s * 1.9), w, 64.0).xyz) * 0.09 * b;
+      if (a > 0.0) wave += ground(tSoil, vDetail + vec3(-s * 0.8, s * 0.6, s * 0.7), w, 16.0).xyz * 0.13 * a;
       // Long swell, and wide patches where wind roughens the water or leaves it slick.
-      wave += ground(tRock, vDetail + vec3(s * 3.1, -s * 1.4, s * 2.3), w, 700.0, up).xyz * 0.05 * b;
-      float gust = ground(tRock, vDetail + s * 2.0, w, 5200.0, up).w * 0.6 + ground(tSoil, vDetail - s * 1.3, w, 1700.0, up).w * 0.4;
+      wave += ground(tRock, vDetail + vec3(s * 3.1, -s * 1.4, s * 2.3), w, 1024.0).xyz * 0.05 * b;
+      float gust = ground(tRock, vDetail + s * 2.0, w, 4096.0).w * 0.6 + ground(tSoil, vDetail - s * 1.3, w, 2048.0).w * 0.4;
       wave *= mix(0.45, 1.5, smoothstep(0.3, 0.7, gust));
       albedo = mix(albedo, albedo * mix(0.78, 1.3, smoothstep(0.3, 0.7, gust)), wet * b);
     }
-    float foam = smoothstep(1.6, 0.1, seaDepth) * smoothstep(0.42, 0.62, ground(tSoil, vDetail + s * 0.4, w, 8.0, up).w) * a;
+    float foam = smoothstep(1.6, 0.1, seaDepth) * a;
+    if (foam > 0.0) foam *= smoothstep(0.42, 0.62, ground(tSoil, vDetail + s * 0.4, w, 8.0).w);
     n = normalize(mix(n, up + wave, wet));
     rough = mix(rough, mix(0.26, 0.09, b), wet);
     f0 = mix(f0, 0.02, wet);
@@ -260,7 +291,7 @@ void main() {
   #endif
 
   float a = rough * rough;
-  float nvw = max(0.02, dot(nv, view));
+  float nvw = clamp(dot(nv, view), 0.02, 1.0);
   vec3 lit = vec3(0.0);
   vec3 spec = vec3(0.0);
   #if NUM_DIR_LIGHTS > 0
@@ -272,10 +303,10 @@ void main() {
     vec3 l = directionalLights[0].direction;
     float nl = max(0.0, dot(nv, l));
     vec3 hv = normalize(l + view);
-    float vh = max(0.0, dot(view, hv));
+    float vh = clamp(dot(view, hv), 0.0, 1.0);
     float fr = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
     lit += sun * shadow * nl / PI;
-    spec += sun * shadow * nl * fr * ggx(max(0.0, dot(nv, hv)), a) * smith(nl, nvw, a);
+    spec += sun * shadow * nl * fr * ggx(clamp(dot(nv, hv), 0.0, 1.0), a) * smith(nl, nvw, a);
   }
   #endif
   #if NUM_POINT_LIGHTS > 0

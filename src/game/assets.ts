@@ -12,6 +12,7 @@ import {
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { asset } from '../core/fetch.ts';
+import type { PilotSidecar } from './pilot.ts';
 
 export interface Anchor {
   pos: [number, number, number];
@@ -67,6 +68,8 @@ const NAMES = [
   'rocks',
   'minerals',
   'props',
+  'pilot',
+  'pilot_lod',
 ] as const;
 export type ModelName = (typeof NAMES)[number];
 
@@ -100,13 +103,14 @@ export function shelter(material: MeshStandardMaterial): MeshStandardMaterial {
 export class Models {
   readonly ships: Record<string, ShipSidecar> = {};
   station!: StationSidecar;
+  pilot!: PilotSidecar;
   private readonly scenes = new Map<ModelName, Object3D>();
 
   static async load(onProgress: (done: number) => void): Promise<Models> {
     const models = new Models();
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     let done = 0;
-    const tick = () => onProgress(++done / (NAMES.length + 5));
+    const tick = () => onProgress(++done / (NAMES.length + 6));
     const json = async <T>(name: string) => {
       const response = await fetch(asset(`models/${name}.json`));
       if (!response.ok) throw new Error(`${name}.json: HTTP ${response.status}`);
@@ -127,6 +131,7 @@ export class Models {
         models.ships[name] = await json<ShipSidecar>(name);
       }),
       json<StationSidecar>('station').then((s) => (models.station = s)),
+      json<PilotSidecar>('pilot').then((p) => (models.pilot = p)),
     ]);
     return models;
   }

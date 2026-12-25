@@ -12,7 +12,7 @@ on the way. Then you pick another star of the real Milky Way and go there.
 | --------------------------------------- | ------------------------------------- |
 | ![Landing pad](docs/images/landing.jpg) | ![Mining](docs/images/mining.jpg)     |
 | ![Jump](docs/images/jump.jpg)           | ![Galaxy map](docs/images/galaxy.jpg) |
-| ![Lava world](docs/images/lava.jpg)     |                                       |
+| ![Lava world](docs/images/lava.jpg)     | ![Boost](docs/images/boost.jpg)       |
 
 ## What is in it
 
@@ -22,7 +22,7 @@ on the way. Then you pick another star of the real Milky Way and go there.
 - **The Solar System.** Planets are on their real orbits for today's date.
   Earth, the Moon and Mars use measured elevation.
 - **Three ships** with walkable interiors: Mintaka (scout), Alnitak (fighter)
-  and Alnilam (hauler).
+  and Alnilam (hauler). A suited pilot flies them, and deck crews work the pads.
 - **Combat** against raiders, with cannons, missiles, decoys, shields and salvage.
 - **Mining** by ship laser in asteroid fields, or on foot at outcrops.
 - **Trading** between stations and settlements, plus four kinds of contract.

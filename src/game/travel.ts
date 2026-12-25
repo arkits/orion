@@ -97,7 +97,7 @@ export class Autoland {
     /** Which way is up, over ground. Keeps the wings level. */
     private readonly up: Vector3 | null = null,
   ) {
-    this.speed = Math.max(20, Math.min(400, craft.vel.length()));
+    this.speed = Math.max(20, Math.min(2200, craft.vel.length()));
   }
 
   static station(s: StationView, craft: Craft, pad: Vector3, clearance: number, approach: Vector3) {
@@ -192,7 +192,8 @@ export class Autoland {
     const next = this.points[this.leg + 1];
     const exit = next ? Math.min(next.speed, p.speed) : 1.6;
     const want = Math.min(p.speed, exit + d * 0.55);
-    this.speed += clamp(want - this.speed, -140 * dt, 45 * dt);
+    // Arriving on boost brakes hard first instead of losing the speed in one frame.
+    this.speed += clamp(want - this.speed, -Math.max(140, this.speed * 1.6) * dt, 60 * dt);
     const dir = rel.multiplyScalar(1 / Math.max(d, 1e-6));
     const v = dir.multiplyScalar(this.speed);
     craft.vel.lerp(v, damp(last ? 5 : 2.6, dt));

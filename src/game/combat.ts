@@ -113,9 +113,9 @@ export class Combat {
     const craft = new Craft(
       model,
       {
-        speed: 235 + level * 12,
-        boost: 620,
-        accel: 42,
+        speed: 290 + level * 14,
+        boost: 860,
+        accel: 72,
         strafe: 26,
         turn: [1.0 + level * 0.05, 0.7, 2.2],
         agility: 4,
@@ -334,6 +334,12 @@ export class Combat {
         dt,
         distance: d,
       });
+      if (n.stance === 'hostile' && d < 9000)
+        c.model.tips.forEach((tip, i) => {
+          const at = c.toWorld(this.tip.copy(tip));
+          const power = 0.12 + c.boosting * 0.5;
+          this.fx.trail(`${n.id}/${i}`, at, power * lamp, [2.6, 0.5, 1.1], 0.14, 0.9);
+        });
       if (c.hull <= 0) {
         this.fx.explosion(c.pos, c.vel, 9);
         this.on.boom(c.pos, 9);
@@ -346,6 +352,7 @@ export class Combat {
     this.moveMissiles(dt, player);
   }
 
+  private readonly tip = new Vector3();
   private readonly lastHitBy = new WeakMap<Craft, Craft>();
 
   private think(n: Npc, dt: number, player: Craft | null, rocks: AsteroidFields): void {
@@ -395,7 +402,8 @@ export class Combat {
         aim = Combat.lead(c.pos, c.vel, player.pos, player.vel);
         const facing = c.forward.dot(aim.clone().sub(c.pos).normalize());
         k.throttle = d > 700 ? 1 : clamp(d / 900, 0.35, 1);
-        k.boost = d > 1800;
+        // Burn from a good reserve until it is gone, rather than in coughs.
+        k.boost = d > 1800 && (c.boostOn || c.boostCharge > 0.7);
         n.reload -= dt;
         if (n.missiles > 0 && n.reload < 0 && facing > 0.94 && d > 1100 && d < 4200) {
           n.missiles--;

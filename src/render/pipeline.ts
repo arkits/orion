@@ -29,6 +29,7 @@ import {
   ADAPT_FRAG,
   BLACKHOLE_FRAG,
   COMPOSITE_FRAG,
+  COPY_FRAG,
   DOWN_FRAG,
   METER_FRAG,
   UP_FRAG,
@@ -86,13 +87,6 @@ const BLOOM_LEVELS = 7;
  * sky behind them and paint haze and cloud on top. They are drawn after it instead.
  */
 export const EFFECTS_LAYER = 1;
-
-const COPY_FRAG = /* glsl */ `
-precision highp float;
-in vec2 vUv;
-layout(location = 0) out vec4 outColor;
-uniform sampler2D tColor;
-void main() { outColor = vec4(texture(tColor, vUv).rgb, 1.0); }`;
 
 /** Owns the renderer: HDR scene, planetary air, bloom, exposure and grading. */
 export class Pipeline {

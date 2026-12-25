@@ -39,8 +39,15 @@ export const idleControls = (): Controls => ({
   cruise: false,
 });
 
+/** Seconds of boost in a full reserve, and seconds to fill it again. */
+const BOOST_LASTS = 9;
+const BOOST_FILLS = 7;
+/** Reserve a new burst needs, so a nearly empty one does not cough. */
+const BOOST_START = 0.15;
+
 const tmp = new Vector3();
 const tmp2 = new Vector3();
+const tmp3 = new Vector3();
 const dq = new Quaternion();
 
 /** The flying part of any ship: position, motion, shields and hull. */
@@ -57,6 +64,14 @@ export class Craft {
   heat = 0;
   overheated = false;
   boostCharge = 1;
+  /** Boost is burning right now. */
+  boostOn = false;
+  /** The reserve ran dry with the key held; let go before the next burst. */
+  boostSpent = false;
+  /** Coming off cruise and still far too fast to steer. */
+  shedding = false;
+  /** Push felt in the seat, in ship axes and m/s2, smoothed. */
+  readonly felt = new Vector3();
   /** Shown thrust, 0..1. */
   thrust = 0;
   hover = 0;
@@ -126,6 +141,10 @@ export class Craft {
 
     this.cruising = c.cruise;
     if (c.cruise) {
+      this.shedding = true;
+      this.boostOn = false;
+      if (!c.boost) this.boostSpent = false;
+      this.felt.multiplyScalar(Math.exp(-3 * dt));
       const want = Math.max(0, c.throttle) * limit;
       // Slowing down has to win against a planet coming up fast.
       const rate = want < this.cruiseSpeed ? 2.6 : 0.75;
@@ -141,15 +160,21 @@ export class Craft {
     }
     this.cruiseSpeed = Math.max(0, this.vel.dot(fwd));
 
-    const boost = c.boost && this.boostCharge > 0.02 && c.throttle >= 0;
-    this.boostCharge = clamp(this.boostCharge + dt * (boost ? -0.13 : 0.12), 0, 1);
-    this.boosting += ((boost ? 1 : 0) - this.boosting) * damp(6, dt);
+    const boost = this.burn(c.boost && c.throttle >= 0, c.boost, dt);
+    // Quick to bite, slower to let go.
+    this.boosting += ((boost ? 1 : 0) - this.boosting) * damp(boost ? 7 : 2.2, dt);
     const speed = this.vel.length();
     const top = boost ? perf.boost : perf.speed;
-    // Dropping out of cruise sheds speed far faster than engines could.
-    if (speed > perf.boost * 1.3) this.vel.multiplyScalar(Math.exp(-2.4 * dt));
+    // Dropping out of cruise sheds speed far faster than engines could, all the way down to
+    // something a pilot can fly, or the ground arrives first.
+    if (this.shedding) {
+      if (speed > top * 1.05) this.vel.multiplyScalar(Math.max(top / speed, Math.exp(-2.6 * dt)));
+      else this.shedding = false;
+    }
+    const before = tmp3.copy(this.vel);
 
-    const accel = perf.accel * (boost ? 2.6 : 1);
+    // The first moment of a boost kicks hardest.
+    const accel = perf.accel * (boost ? 2.8 + 1.8 * (1 - this.boosting) : 1);
     if (c.decoupled) {
       tmp.set(
         c.x * perf.strafe,
@@ -180,11 +205,30 @@ export class Craft {
       this.hover += (Math.max(lift, hold) - this.hover) * damp(8, dt);
       this.vel.add(tmp2.applyQuaternion(this.rot));
     }
+    if (dt > 0) {
+      before.sub(this.vel).multiplyScalar(-1 / dt);
+      before.applyQuaternion(dq.copy(this.rot).invert());
+      this.felt.lerp(before, damp(7, dt));
+    }
     if (air > 0.02) {
       // Thick air trims anything above boost speed.
       const over = Math.max(0, this.vel.length() - perf.boost);
       if (over > 0) this.vel.setLength(this.vel.length() - over * damp(air * 0.8, dt));
     }
+  }
+
+  /** Spends or refills the boost reserve; true while it burns. */
+  private burn(want: boolean, held: boolean, dt: number): boolean {
+    if (!held) this.boostSpent = false;
+    if (this.boostOn) this.boostOn = want && this.boostCharge > 0;
+    else this.boostOn = want && !this.boostSpent && this.boostCharge >= BOOST_START;
+    this.boostCharge = clamp(
+      this.boostCharge + (this.boostOn ? -dt / BOOST_LASTS : dt / BOOST_FILLS),
+      0,
+      1,
+    );
+    if (this.boostOn && this.boostCharge === 0) this.boostSpent = true;
+    return this.boostOn;
   }
 
   /** Eases a landed ship upright on its gear. */
@@ -196,6 +240,10 @@ export class Craft {
     this.pos.addScaledVector(g.up, approach(0, clearance - g.altitude, dt * 3));
     this.vel.set(0, 0, 0);
     this.rate.set(0, 0, 0);
+    this.felt.multiplyScalar(Math.exp(-6 * dt));
+    this.shedding = false;
+    this.boostOn = this.boostSpent = false;
+    this.boostCharge = Math.min(1, this.boostCharge + dt / BOOST_FILLS);
     this.thrust += (0 - this.thrust) * damp(4, dt);
     this.hover += (0 - this.hover) * damp(3, dt);
     this.boosting += (0 - this.boosting) * damp(5, dt);

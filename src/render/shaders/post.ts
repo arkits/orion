@@ -13,7 +13,13 @@ export const DOWN_FRAG = /* glsl */ `${HEAD}
 uniform sampler2D tColor;
 uniform vec2 uTexel;
 uniform float uFirst;
-vec3 s(vec2 o) { return min(texture(tColor, vUv + o * uTexel).rgb, vec3(400.0)); }
+// One pixel that is not a number would spread through every level and black out the frame.
+bool bad(float v) { return (floatBitsToUint(v) & 0x7f800000u) == 0x7f800000u; }
+vec3 s(vec2 o) {
+  vec3 c = texture(tColor, vUv + o * uTexel).rgb;
+  if (uFirst > 0.5 && (bad(c.r) || bad(c.g) || bad(c.b))) return vec3(0.0);
+  return min(c, vec3(400.0));
+}
 vec3 w(vec3 a, vec3 b, vec3 c, vec3 d) {
   vec3 m = (a + b + c + d) * 0.25;
   return uFirst > 0.5 ? m / (1.0 + max(m.r, max(m.g, m.b)) * 0.35) : m;
@@ -151,7 +157,8 @@ void main() {
   if (uWarp > 0.0) {
     vec3 sum = color;
     for (int i = 1; i < 7; i++) sum += texture(tColor, uv - c * float(i) * 0.022 * uWarp).rgb;
-    color = mix(color, sum / 7.0, uWarp);
+    // The middle of the view stays sharp longest.
+    color = mix(color, sum / 7.0, max(uWarp, min(1.0, uWarp * 4.0) * smoothstep(0.03, 0.3, r2)));
   }
   vec3 bloom = texture(tBloom, uv).rgb;
   color = mix(color, bloom, uBloom);

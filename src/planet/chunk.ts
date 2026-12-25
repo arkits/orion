@@ -17,7 +17,8 @@ export interface ChunkData {
   /** How far the skirt hangs below the edge. */
   skirt: number;
   minHeight: number;
-  maxHeight: number;
+  /** Highest ground, below zero when the sea covers all of it. */
+  top: number;
 }
 
 /** Cube face coordinates (-1..1) to a unit direction, warped so cells have similar area. */
@@ -176,7 +177,7 @@ export function buildChunk(
   const extra = new Float32Array(VERTICES * 2);
   let radius = 0;
   let minHeight = Infinity;
-  let maxHeight = -Infinity;
+  let top = -Infinity;
   const row = N + 1;
 
   for (let j = 0; j <= N; j++)
@@ -236,7 +237,7 @@ export function buildChunk(
       else if (j & 1) parent = (ghClamped[k - GRID]! + ghClamped[k + GRID]!) / 2;
       extra[v * 2 + 1] = parent - own;
       minHeight = Math.min(minHeight, own);
-      maxHeight = Math.max(maxHeight, own);
+      top = Math.max(top, h);
     }
 
   const drop = spacing * 10 + 1;
@@ -275,6 +276,6 @@ export function buildChunk(
     radius: Math.sqrt(radius),
     skirt: drop,
     minHeight,
-    maxHeight,
+    top,
   };
 }

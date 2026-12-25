@@ -16,6 +16,7 @@ import {
 import { approach, clamp, damp, smoothstep } from '../core/math.ts';
 import { EFFECTS_LAYER } from '../render/pipeline.ts';
 import { shelter, type Models, type ShipSidecar } from './assets.ts';
+import { Pilot } from './pilot.ts';
 
 const UP = new Vector3(0, 1, 0);
 let plumeGeometry: BufferGeometry | null = null;
@@ -91,6 +92,30 @@ function plumeMaterial(color: [number, number, number]): ShaderMaterial {
   });
 }
 
+const tips = new Map<string, Vector3[]>();
+
+/** Finds the widest vertex on either side of the simple model. */
+function wingTips(models: Models, id: string): Vector3[] {
+  const known = tips.get(id);
+  if (known) return known;
+  const right = new Vector3();
+  const p = new Vector3();
+  const tree = models.get(`${id}_lod` as Parameters<Models['get']>[0]);
+  tree.updateMatrixWorld(true);
+  tree.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    const at = (o.geometry as BufferGeometry).getAttribute('position');
+    for (let i = 0; i < at.count; i++) {
+      p.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
+      // Of equally wide points, the rearmost is the trailing edge.
+      if (p.x > right.x + 0.02 || (p.x > right.x - 0.02 && p.z > right.z)) right.copy(p);
+    }
+  });
+  const pair = [right, right.clone().setX(-right.x)];
+  tips.set(id, pair);
+  return pair;
+}
+
 export interface ShipVisualState {
   /** 0..1 main thrust, and 0..1 hover thrust. */
   main: number;
@@ -109,6 +134,7 @@ export class ShipModel {
   readonly sidecar: ShipSidecar;
   /** Wanted positions of the moving parts; they animate toward these. */
   gearDown = true;
+  manned = true;
   rampOpen = false;
   gear = 1;
   ramp = 0;
@@ -132,6 +158,10 @@ export class ShipModel {
   }[] = [];
   readonly screens = new Map<string, Mesh>();
   readonly radius: number;
+  /** Whoever sits at the controls. Hide it while the seat is empty. */
+  readonly pilot: Pilot | null = null;
+  /** Outermost point of each wing, where vapour and ion trails start. */
+  readonly tips: Vector3[];
 
   constructor(
     models: Models,
@@ -168,6 +198,13 @@ export class ShipModel {
         home: leg.position.clone(),
         fold: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), forward * 1.45),
       });
+    }
+
+    this.tips = wingTips(models, id);
+    if (id !== 'raider') {
+      this.pilot = new Pilot(models, 'pilot', true);
+      this.pilot.sit(id);
+      this.root.add(this.pilot.root);
     }
 
     const own = new Map<Material, Material>();
@@ -263,6 +300,10 @@ export class ShipModel {
     this.full.visible = near || !this.lod;
     if (this.lod) this.lod.visible = !near;
     if (this.interior) this.interior.visible = s.distance < 60;
+    if (this.pilot) {
+      this.pilot.root.visible = this.manned && s.distance < 60;
+      this.pilot.detail(s.distance);
+    }
     this.gear = approach(this.gear, this.gearDown ? 1 : 0, s.dt / 2.2);
     this.ramp = approach(this.ramp, this.rampOpen ? 1 : 0, s.dt / 2.4);
     if (this.gearNode) {

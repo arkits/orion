@@ -275,7 +275,7 @@ export class Hud {
               ? 'CRUISE'
               : k.decoupled
                 ? 'DRIFT'
-                : k.boost && ship.boostCharge > 0.02
+                : ship.boostOn
                   ? 'BOOST'
                   : 'FLIGHT';
     const [num, unit] =
@@ -309,11 +309,21 @@ export class Hud {
       this.text(g.fold?.name ?? g.jump!.star.name, cx, base - 96 * u, C.bone, 'center');
       this.steps(cx - barW / 2, base - 82 * u, barW, 8 * u, t, C.ice);
     }
-    // Boost reserve, a thin line under the throttle.
+    // Boost reserve under the throttle. It blinks once dry, until the key is let go.
+    const dry = ship.boostSpent;
+    const thick = (ship.boostOn ? 5 : 3) * u;
     c.fillStyle = C.faint;
-    c.fillRect(cx - barW / 2, base + 17 * u, barW, 2 * u);
-    c.fillStyle = ship.boostCharge < 0.2 ? C.red : C.bone;
-    c.fillRect(cx - barW / 2, base + 17 * u, barW * ship.boostCharge, 2 * u);
+    c.fillRect(cx - barW / 2, base + 17 * u, barW, thick);
+    c.fillStyle = dry
+      ? g.time % 0.5 < 0.3
+        ? C.red
+        : C.faint
+      : ship.boostOn
+        ? C.acid
+        : ship.boostCharge < 0.15
+          ? C.red
+          : C.bone;
+    c.fillRect(cx - barW / 2, base + 17 * u, barW * ship.boostCharge, thick);
 
     this.shipState(44 * u, base);
     this.weapons(w - 44 * u, base);

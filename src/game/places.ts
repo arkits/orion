@@ -14,6 +14,7 @@ import {
 import { hashString, Rng } from '../core/rng.ts';
 import type { Body, Settlement, StarSystem, Station } from '../galaxy/types.ts';
 import { shelter, type Box, type Models } from './assets.ts';
+import { Crew } from './pilot.ts';
 import type { World } from './world.ts';
 
 const PAD_RADIUS = 22;
@@ -36,6 +37,7 @@ export interface StationView {
   full: Object3D;
   lod: Object3D;
   emissive: MeshStandardMaterial[];
+  crew: Crew[];
 }
 
 export interface OutpostView {
@@ -48,6 +50,7 @@ export interface OutpostView {
   blocks: Box[];
   terminal: Vector3;
   emissive: MeshStandardMaterial[];
+  crew: Crew[];
 }
 
 /** Stations and settlements: drawing them, standing on them and bumping into them. */
@@ -90,8 +93,41 @@ export class Places {
       root.quaternion.copy(station.rotation);
       const emissive = this.own(full);
       this.world.pipeline.scene.add(root);
-      return { station, root, full, lod, emissive };
+      const crew = this.hangarCrew();
+      for (const c of crew) full.add(c.pilot.root);
+      return { station, root, full, lod, emissive, crew };
     });
+  }
+
+  /** Deck hands: one at each terminal, one on each side aisle, one between the pads. */
+  private hangarCrew(): Crew[] {
+    const { min, max } = this.hangar;
+    const y = min[1];
+    const aisle = max[0] - 3.4;
+    const at = (x: number, z: number) => new Vector3(x, y, z);
+    const crew = this.pads.map(({ pos }) => {
+      const [x, , z] = terminalSpot(pos);
+      const side = pos[0] >= 0 ? 1 : -1;
+      return new Crew(this.models, 'deck', [at(x - side * 1.6, z + 3.2)], side * 1.2);
+    });
+    for (const s of [-1, 1])
+      crew.push(
+        new Crew(
+          this.models,
+          s > 0 ? 'loader' : 'deck',
+          [at(s * aisle, min[2] + 14), at(s * aisle, max[2] - 14)],
+          0,
+        ),
+      );
+    crew.push(
+      new Crew(
+        this.models,
+        'loader',
+        [at(-3, min[2] + 22), at(-3, -172), at(3.5, -172), at(3.5, min[2] + 22)],
+        0,
+      ),
+    );
+    return crew;
   }
 
   /** Gives an instance its own lamps, so brightness can follow the light around it. */
@@ -249,6 +285,22 @@ export class Places {
     return hit ? push : null;
   }
 
+  /** Moves the people on deck. `guest` is the player's ship. */
+  animate(camera: Vector3, guest: Vector3, time: number, dt: number): void {
+    for (const s of this.stations) {
+      if (!s.full.visible || s.station.position.distanceToSquared(camera) > 1000 ** 2) continue;
+      const eye = this.toStation(s, camera, new Vector3());
+      const ship = this.toStation(s, guest, new Vector3());
+      for (const c of s.crew) c.update(eye, ship, time, dt);
+    }
+    for (const o of this.outposts.values()) {
+      if (o.origin.distanceToSquared(camera) > 1000 ** 2) continue;
+      const eye = this.toOutpost(o, camera, new Vector3());
+      const ship = this.toOutpost(o, guest, new Vector3());
+      for (const c of o.crew) c.update(eye, ship, time, dt);
+    }
+  }
+
   update(camera: Vector3, lamp: number): void {
     for (const s of this.stations) {
       const d = s.station.position.distanceTo(camera);
@@ -376,6 +428,18 @@ export class Places {
     const terminal = new Vector3(30, 0, 6).applyQuaternion(rotation).add(origin);
     const emissive = this.own(root);
     this.world.pipeline.scene.add(root);
+    const spot = (x: number, z: number) => new Vector3(x, 0, z);
+    const crew = [
+      new Crew(this.models, 'deck', [spot(28.2, 9.4)], -Math.PI / 2),
+      new Crew(
+        this.models,
+        'loader',
+        [spot(27, -14), spot(12, -27), spot(-12, -27), spot(-26, -15)],
+        1,
+      ),
+      new Crew(this.models, 'deck', [spot(-27, 12), spot(-13, 26.5), spot(9, 28)], 0),
+    ];
+    for (const c of crew) root.add(c.pilot.root);
     this.outposts.set(settlement.id, {
       settlement,
       body,
@@ -385,6 +449,7 @@ export class Places {
       blocks,
       terminal,
       emissive,
+      crew,
     });
   }
 

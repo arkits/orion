@@ -1,6 +1,8 @@
 import {
   AdditiveBlending,
   BackSide,
+  BufferAttribute,
+  BufferGeometry,
   CylinderGeometry,
   DynamicDrawUsage,
   InstancedBufferAttribute,
@@ -215,6 +217,156 @@ class Sprites {
   }
 }
 
+interface TrailPoint {
+  at: Vector3;
+  strength: number;
+  age: number;
+}
+
+const TRAIL_POINTS = 44;
+
+/** Ribbons left hanging in space behind wing tips: vapour in air, ions in vacuum. */
+class Trails {
+  readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
+  private readonly lines = new Map<
+    string,
+    { points: TrailPoint[]; color: Vector3; width: number; life: number; fed: boolean; due: number }
+  >();
+
+  constructor(private readonly capacity: number) {
+    const n = capacity * TRAIL_POINTS * 2;
+    const g = new BufferGeometry();
+    for (const [name, size] of [
+      ['position', 3],
+      ['aAlong', 3],
+      ['aColor', 3],
+      ['aEdge', 2],
+    ] as const) {
+      const a = new BufferAttribute(new Float32Array(n * size), size);
+      a.setUsage(DynamicDrawUsage);
+      g.setAttribute(name, a);
+    }
+    const index: number[] = [];
+    for (let line = 0; line < capacity; line++)
+      for (let i = 0; i < TRAIL_POINTS - 1; i++) {
+        const v = (line * TRAIL_POINTS + i) * 2;
+        index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      }
+    g.setIndex(index);
+    this.mesh = new Mesh(
+      g,
+      new ShaderMaterial({
+        vertexShader: /* glsl */ `
+          #include <common>
+          #include <logdepthbuf_pars_vertex>
+          attribute vec3 aAlong; attribute vec3 aColor; attribute vec2 aEdge;
+          varying vec3 vColor; varying float vSide;
+          void main() {
+            vec4 mvPosition = viewMatrix * vec4(position, 1.0);
+            vec3 along = mat3(viewMatrix) * aAlong;
+            vec3 side = normalize(cross(along, -mvPosition.xyz) + vec3(1e-6));
+            float w = max(aEdge.y, -mvPosition.z * 0.0009);
+            // A line thinned below a pixel fades instead.
+            vColor = aColor * min(1.0, aEdge.y / w);
+            vSide = aEdge.x;
+            mvPosition.xyz += side * aEdge.x * w;
+            gl_Position = projectionMatrix * mvPosition;
+            #include <logdepthbuf_vertex>
+          }`,
+        fragmentShader: /* glsl */ `
+          #include <common>
+          #include <logdepthbuf_pars_fragment>
+          varying vec3 vColor; varying float vSide;
+          void main() {
+            #include <logdepthbuf_fragment>
+            float r = vSide * vSide;
+            gl_FragColor = vec4(vColor * (exp(-r * 5.0) - exp(-5.0)), 1.0);
+          }`,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        transparent: true,
+        side: 2,
+      }),
+    );
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 7;
+    this.mesh.layers.set(EFFECTS_LAYER);
+  }
+
+  feed(
+    key: string,
+    at: Vector3,
+    strength: number,
+    color: readonly [number, number, number],
+    width: number,
+    life: number,
+  ): void {
+    let line = this.lines.get(key);
+    if (!line) {
+      if (strength < 0.02 || this.lines.size >= this.capacity) return;
+      line = { points: [], color: new Vector3(), width, life, fed: true, due: 0 };
+      this.lines.set(key, line);
+    }
+    Object.assign(line, { width, life, fed: true });
+    if (strength > 0.02) line.color.set(...color);
+    // The newest point rides on the wing; it is left behind when the next one is due.
+    const head = line.points[0];
+    if (!head || line.due <= 0) {
+      line.points.unshift({ at: at.clone(), strength, age: 0 });
+      if (line.points.length > TRAIL_POINTS) line.points.pop();
+      line.due = life / (TRAIL_POINTS - 2);
+    } else {
+      head.at.copy(at);
+      head.strength = strength;
+      head.age = 0;
+    }
+  }
+
+  update(camera: Vector3, dt: number): void {
+    const { position, aAlong, aColor, aEdge } = this.mesh.geometry.attributes as Record<
+      string,
+      BufferAttribute
+    >;
+    const p = new Vector3();
+    const along = new Vector3();
+    let n = 0;
+    for (const [key, line] of this.lines) {
+      line.due -= dt;
+      const { points } = line;
+      for (const q of points) q.age += dt;
+      while (points.length && points.at(-1)!.age > line.life) points.pop();
+      if (!points.length || (!line.fed && points[0]!.age > line.life)) {
+        this.lines.delete(key);
+        continue;
+      }
+      line.fed = false;
+      for (let i = 0; i < TRAIL_POINTS; i++) {
+        const q = points[Math.min(i, points.length - 1)]!;
+        const before = points[Math.max(0, Math.min(i, points.length - 1) - 1)]!;
+        const after = points[Math.min(i + 1, points.length - 1)]!;
+        p.copy(q.at).sub(camera);
+        along.copy(before.at).sub(after.at);
+        const t = clamp(q.age / line.life, 0, 1);
+        const a = q.strength * (1 - t) ** 1.6 * clamp((p.length() - 6) / 14, 0, 1) * (i ? 1 : 0.4);
+        for (const side of [-1, 1]) {
+          position!.setXYZ(n, p.x, p.y, p.z);
+          aAlong!.setXYZ(n, along.x, along.y, along.z);
+          aColor!.setXYZ(n, line.color.x * a, line.color.y * a, line.color.z * a);
+          aEdge!.setXY(n, side, line.width * (1 + t * 2.4));
+          n++;
+        }
+      }
+    }
+    this.mesh.visible = n > 0;
+    this.mesh.geometry.setDrawRange(0, (n / 2 / TRAIL_POINTS) * (TRAIL_POINTS - 1) * 6);
+    for (const a of [position, aAlong, aColor, aEdge]) a!.needsUpdate = true;
+  }
+
+  clear(): void {
+    this.lines.clear();
+  }
+}
+
 /** Light streaming past while folding or jumping. */
 class Tunnel {
   readonly mesh: Mesh<CylinderGeometry, ShaderMaterial>;
@@ -228,6 +380,7 @@ class Tunnel {
           uAmount: { value: 0 },
           uGain: { value: 1 },
           uDeep: { value: 0 },
+          uClear: { value: 0 },
           uTint: { value: new Vector3(0.6, 0.9, 1) },
         },
         vertexShader: /* glsl */ `
@@ -239,7 +392,7 @@ class Tunnel {
           }`,
         fragmentShader: /* glsl */ `
           precision highp sampler3D;
-          uniform sampler3D tNoise; uniform float uTime, uAmount, uGain, uDeep; uniform vec3 uTint;
+          uniform sampler3D tNoise; uniform float uTime, uAmount, uGain, uDeep, uClear; uniform vec3 uTint;
           varying vec3 vP;
           void main() {
             float a = atan(vP.y, vP.x);
@@ -250,7 +403,7 @@ class Tunnel {
             float swirl = texture(tNoise, vec3(ring * 0.8 + z * 0.05, z * 0.045 + uTime * 0.35)).r;
             float lines = pow(streak, 7.0) * 9.0 + pow(fine, 9.0) * 16.0;
             float ahead = smoothstep(0.0, 11.0, abs(z));
-            float end = smoothstep(12.0, 7.0, abs(z));
+            float end = mix(smoothstep(12.0, 7.0, abs(z)), pow(max(0.0, 1.0 - abs(z) / 12.0), 1.6) * 1.5, uClear);
             vec3 deep = mix(vec3(0.02, 0.1, 0.35), vec3(1.0, 0.25, 0.06), swirl * swirl * 1.3);
             vec3 c = uTint * lines * (0.35 + ahead) + deep * swirl * 1.5 * uDeep;
             c += vec3(1.0, 0.95, 0.85) * pow(ahead, 6.0) * uDeep * 1.2;
@@ -268,6 +421,15 @@ class Tunnel {
   }
 }
 
+/**
+ * Dust that makes speed readable in empty space: a fine cloud close by, and a wide one that
+ * passes slowly behind it. `box` is the size in metres of the volume that repeats.
+ */
+const DUST = [
+  { count: 260, box: 150, width: 0.022, longest: 46, gain: 0.34 },
+  { count: 240, box: 760, width: 0.09, longest: 210, gain: 0.26 },
+] as const;
+
 /** All short-lived effects. World positions are system metres in doubles. */
 export class Effects {
   readonly tunnel: Tunnel;
@@ -275,14 +437,18 @@ export class Effects {
   lamp = 1;
   private readonly glow: Sprites;
   private readonly smoke: Sprites;
-  private readonly beams = new Beams(1400);
+  private readonly beams = new Beams(1700);
+  private readonly trails = new Trails(28);
   private readonly segments: {
     from: Vector3;
     to: Vector3;
     color: [number, number, number];
     width: number;
   }[] = [];
-  private readonly motes: Vector3[] = [];
+  private readonly motes: Vector3[] = Array.from(
+    { length: DUST.reduce((n, d) => n + d.count, 0) },
+    () => new Vector3(Math.random(), Math.random(), Math.random()),
+  );
   private readonly a = new Vector3();
   private readonly b = new Vector3();
 
@@ -290,9 +456,19 @@ export class Effects {
     this.glow = new Sprites(1600, noise, AdditiveBlending);
     this.smoke = new Sprites(700, noise, NormalBlending);
     this.tunnel = new Tunnel(noise);
-    scene.add(this.glow.mesh, this.smoke.mesh, this.beams.mesh, this.tunnel.mesh);
-    for (let i = 0; i < 220; i++)
-      this.motes.push(new Vector3(Math.random(), Math.random(), Math.random()));
+    scene.add(this.glow.mesh, this.smoke.mesh, this.beams.mesh, this.trails.mesh, this.tunnel.mesh);
+  }
+
+  /** Extends the ribbon called `key` to a point. Call it every frame, with 0 where it breaks. */
+  trail(
+    key: string,
+    at: Vector3,
+    strength: number,
+    color: readonly [number, number, number],
+    width: number,
+    life: number,
+  ): void {
+    this.trails.feed(key, at, strength, color, width, life);
   }
 
   /** Draws a glowing segment this frame only. */
@@ -429,6 +605,7 @@ export class Effects {
     this.smoke.mesh.material.uniforms.uLight!.value = light;
     this.glow.update(camera, dt);
     this.smoke.update(camera, dt);
+    this.trails.update(camera, dt);
     const { a, b, beams } = this;
     beams.begin();
     const k = this.lamp;
@@ -440,23 +617,33 @@ export class Effects {
     this.segments.length = 0;
     const speed = velocity.length();
     if (streaks > 0.01 && speed > 2) {
-      const box = 160;
-      const v = velocity.clone().multiplyScalar(clamp(speed, 0, 4000) / speed);
-      const len = clamp(v.length() * 0.022, 0.05, 60);
-      const dir = v.clone().normalize();
-      const move = Math.min(v.length() * dt, box * 0.45);
-      const glow = 0.16 * streaks * clamp(speed / 60, 0.15, 1) * k;
-      for (const m of this.motes) {
-        m.addScaledVector(dir, -move / box);
-        m.x -= Math.floor(m.x);
-        m.y -= Math.floor(m.y);
-        m.z -= Math.floor(m.z);
-        a.set((m.x - 0.5) * box, (m.y - 0.5) * box, (m.z - 0.5) * box);
-        const d = a.length();
-        const f = clamp((d - 5) / 12, 0, 1) * clamp((box * 0.5 - d) / 25, 0, 1) * glow;
-        if (f < 0.002) continue;
-        b.copy(a).addScaledVector(dir, len);
-        beams.add(a, b, 0.75 * f, 0.88 * f, f, 0.02);
+      const pace = Math.min(speed, 6000);
+      const dir = velocity.clone().divideScalar(speed);
+      const glow = streaks * clamp(speed / 90, 0.12, 1) * k;
+      let i = 0;
+      for (const d of DUST) {
+        const { box } = d;
+        const len = clamp(pace * 0.032, 0.05, d.longest);
+        const move = Math.min(pace * dt, box * 0.45) / box;
+        for (const last = i + d.count; i < last; i++) {
+          const m = this.motes[i]!;
+          m.addScaledVector(dir, -move);
+          m.x -= Math.floor(m.x);
+          m.y -= Math.floor(m.y);
+          m.z -= Math.floor(m.z);
+          a.set((m.x - 0.5) * box, (m.y - 0.5) * box, (m.z - 0.5) * box);
+          const away = a.length();
+          const f =
+            clamp((away - 5) / 12, 0, 1) *
+            clamp((box * 0.5 - away) / (box * 0.16), 0, 1) *
+            // Not all the same, or they read as rain.
+            (0.4 + (i % 7) * 0.15) *
+            d.gain *
+            glow;
+          if (f < 0.002) continue;
+          b.copy(a).addScaledVector(dir, len);
+          beams.add(a, b, 0.75 * f, 0.88 * f, f, d.width);
+        }
       }
     }
     beams.end();
@@ -467,5 +654,6 @@ export class Effects {
     this.glow.particles.length = 0;
     this.smoke.particles.length = 0;
     this.segments.length = 0;
+    this.trails.clear();
   }
 }

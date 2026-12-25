@@ -143,7 +143,13 @@ export class Game {
   private readonly headlight = new SpotLight(0xf4f8ff, 0, 900, 0.5, 0.6, 1.6);
   private readonly tool3d = new Object3D();
   private shake = 0;
+  /** Give in the seat, and in the boom of the outside camera. */
   private readonly sway = new Vector3();
+  private readonly drag = new Vector3();
+  /** Where the pilot's head is turned. */
+  private readonly gaze = { yaw: 0, pitch: 0 };
+  /** Light streaming past in cruise, 0..1. */
+  private stream = 0;
   private readonly chasePos = new Vector3();
   private readonly chaseRot = new Quaternion();
   private readonly free = { yaw: 0, pitch: 0 };
@@ -852,14 +858,94 @@ export class Game {
         (near.body.radius / Math.max(near.body.radius, near.altitude + near.body.radius)) ** 2
       : 0;
     const down = near ? near.body.position.clone().sub(c.pos).normalize() : new Vector3(0, -1, 0);
+    const { boostOn } = c;
     c.step(ctl, dt, this.cruiseLimit, gravity, down, air);
+    if (c.boostOn && !boostOn) {
+      this.shake = Math.max(this.shake, 0.5);
+      this.audio.play('takeoff', 0.45);
+    } else if (boostOn && c.boostSpent) {
+      this.audio.play('cruiseOff', 0.5);
+      this.notice('Boost empty: let go to recharge', 'warn', 2.5);
+    }
     c.pos.addScaledVector(c.vel, dt);
     this.hitThings(dt);
     // Friction with thick air at speed.
     const speed = c.vel.length();
     const heat = saturate((speed - 1500) / 5000) * saturate(air * 14);
     this.heatFx += (heat - this.heatFx) * damp(2, dt);
-    if (this.heatFx > 0.3) this.shake = Math.max(this.shake, this.heatFx * 0.35);
+    // The airframe talks: a tremble on boost, a buffet in thick air.
+    const buffet = saturate(speed / 1600) * saturate(air * 1.5) * 0.22;
+    this.shake = Math.max(this.shake, this.heatFx * 0.35, c.boosting * 0.1 + buffet);
+    this.wake(dt);
+    this.leaveTrails(air);
+  }
+
+  /** Wing-tip ribbons: vapour from hard turns and speed in air, ions under boost in space. */
+  private leaveTrails(air: number): void {
+    const { craft: c, world } = this;
+    const speed = c.vel.length();
+    const pull = Math.hypot(c.rate.x, c.rate.y * 0.6) * saturate((speed - 90) / 250);
+    const wet = saturate(air * 1.4) * saturate(pull * 1.1 + (speed - 700) / 700);
+    const ions = c.boosting * (1 - wet);
+    const l = world.light;
+    const white = l.color.clone().multiplyScalar(0.12).add(l.sky.clone().multiplyScalar(0.16));
+    const [r, g, b] = gunColor(this.spec.id);
+    const k = 0.22 * this.lampLevel;
+    const color: [number, number, number] =
+      wet > ions ? [white.x, white.y, white.z] : [r * k, g * k, b * k];
+    c.model.tips.forEach((tip, i) =>
+      this.fx.trail(
+        `me/${i}`,
+        c.toWorld(tip.clone()),
+        Math.max(wet, ions * 0.8),
+        color,
+        wet > ions ? 0.2 : 0.1,
+        wet > ions ? 1.3 : 0.7,
+      ),
+    );
+  }
+
+  /** Dust or spray torn off the surface by a ship passing low and fast. */
+  private wake(dt: number): void {
+    const { craft: c, ground: g } = this;
+    if (!g?.body || g.kind === 'pad') return;
+    const speed = c.vel.length();
+    const reach = c.radius * 4 + 18;
+    const force = (1 - g.altitude / reach) * saturate((speed - 40) / 160);
+    if (force <= 0) return;
+    this.wakeDue += dt * 130 * force;
+    const water = g.kind === 'water';
+    const tint: [number, number, number] = water
+      ? [0.8, 0.88, 0.92]
+      : (g.body.terrain.palette.mid.map((v) => 0.25 + v * 0.75) as [number, number, number]);
+    for (; this.wakeDue > 1; this.wakeDue--) {
+      const back = Math.random() * (speed * dt + c.radius) - c.radius * 0.6;
+      const at = c.pos
+        .clone()
+        .addScaledVector(g.up, -g.altitude + 0.4)
+        .addScaledVector(c.vel, -back / Math.max(speed, 1));
+      const side = new Vector3().crossVectors(c.vel, g.up).normalize();
+      const s = (Math.random() - 0.5) * 2;
+      at.addScaledVector(side, s * c.radius * 0.8);
+      // The plume is dragged along under the ship before it falls behind.
+      const vel = side
+        .multiplyScalar(s * (6 + force * 16))
+        .addScaledVector(g.up, 2 + Math.random() * (water ? 11 : 6) * force)
+        .addScaledVector(c.vel, 0.72 + Math.random() * 0.22);
+      const life = 0.7 + Math.random() * 0.7;
+      this.fx.puff('smoke', at, vel, 1.2 + c.radius * 0.12, life, tint, 1, 3.4, 0.9);
+    }
+  }
+  private wakeDue = 0;
+
+  /** How fast this feels: 0 at rest, 1 flat out, on a scale that fits cruise as well. */
+  private get rush(): number {
+    const c = this.craft;
+    if (c.landed || this.fold || this.jump) return 0;
+    const v = c.vel.length();
+    if (c.cruising || v > c.perf.boost)
+      return clamp(0.55 + Math.log10(Math.max(v, 100) / 1000) * 0.11, 0.2, 1);
+    return clamp(v / c.perf.boost, 0, 1) ** 0.75 * 0.75;
   }
 
   clearance(): number {
@@ -869,7 +955,7 @@ export class Game {
 
   private findCruiseLimit(): number {
     const c = this.craft;
-    let limit = 6e6;
+    let limit = CRUISE_TOP;
     for (const b of this.system.bodies) {
       const alt = c.pos.distanceTo(b.position) - b.radius;
       limit = Math.min(limit, Math.max(alt, 0) * 0.36);
@@ -1967,11 +2053,12 @@ export class Game {
     } else if (this.mode === 'dead') {
       this.camera.copy(this.chasePos);
     } else if (!this.chase) {
+      // The body lags behind the seat: pressed back by the engines, thrown forward by braking.
       const accel = new Vector3(
-        -c.rate.y * 0.03,
-        c.rate.x * 0.022,
-        (c.boosting * 0.05 + c.thrust * 0.02) * (c.cruising ? 0.6 : 1),
-      );
+        -c.rate.y * 0.035 - lean(c.felt.x, 60) * 0.05,
+        c.rate.x * 0.026 - lean(c.felt.y, 60) * 0.045,
+        -lean(c.felt.z, 160) * 0.06 + (c.cruising ? 0.015 : 0),
+      ).multiplyScalar(this.settings.shake);
       this.sway.lerp(accel, damp(5, dt));
       const eye = c.model.anchor('camera').add(this.sway);
       eye.y += this.spec.eye;
@@ -1991,8 +2078,14 @@ export class Game {
         .clone()
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), this.free.yaw))
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), this.free.pitch));
-      const pull = back * (1 + c.boosting * 0.16);
-      const offset = new Vector3(0, up, pull).applyQuaternion(q);
+      // Engines pull the ship away from the camera, brakes throw it back.
+      const drag = new Vector3(
+        -lean(c.felt.x, 60) * 0.08,
+        -lean(c.felt.y, 60) * 0.06,
+        -lean(c.felt.z, 160) * (c.felt.z < 0 ? 0.42 : 0.2) + (c.cruising ? 0.12 : 0),
+      ).multiplyScalar(back);
+      this.drag.lerp(drag, damp(4, dt));
+      const offset = new Vector3(0, up, back).add(this.drag).applyQuaternion(q);
       this.camera.copy(c.pos).add(offset);
       const g = this.places.ground(this.camera);
       if (g && g.altitude < 1.5) this.camera.addScaledVector(g.up, 1.5 - g.altitude);
@@ -2006,7 +2099,7 @@ export class Game {
         new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), jitter(67) * shake * 0.014),
       );
     fov +=
-      c.boosting * 7 +
+      (this.mode === 'seat' ? this.rush * 11 + c.boosting * 7 : 0) +
       (this.fold ? this.fold.depth * 16 : 0) +
       (this.jump ? this.jump.depth * 20 : 0);
     if (this.mode !== 'seat') fov = Math.min(fov, this.settings.fov);
@@ -2029,11 +2122,20 @@ export class Game {
     const lamp = this.lampLevel;
     this.fx.lamp = lamp;
     this.places.update(camera, lamp);
+    this.places.animate(camera, c.pos, this.time, dt);
     this.fields.update(this.system.fields, camera, dt);
     this.scatter.update(world, camera);
 
     c.model.root.position.copy(c.pos).sub(camera);
     c.model.root.quaternion.copy(c.rot);
+    c.model.manned = this.mode === 'seat' || this.mode === 'menu';
+    if (c.model.pilot && c.model.manned) {
+      const seen = this.mode === 'menu' || this.chase;
+      c.model.pilot.headless = !seen;
+      this.gaze.yaw += (this.free.yaw + c.rate.y * 0.35 - this.gaze.yaw) * damp(6, dt);
+      this.gaze.pitch += (this.free.pitch + c.rate.x * 0.25 - this.gaze.pitch) * damp(6, dt);
+      c.model.pilot.fly(this.spec.id, this.gaze, c.felt, this.time);
+    }
     c.model.update({
       main: c.thrust,
       hover: c.hover,
@@ -2053,14 +2155,20 @@ export class Game {
     const fold = this.fold?.depth ?? 0;
     const jump = this.jump?.depth ?? 0;
     const tunnel = this.fx.tunnel.mesh;
-    const amount = Math.max(fold * 0.75, jump);
+    const rush = this.mode === 'seat' ? this.rush : 0;
+    const stream = c.cruising ? clamp((rush - 0.5) * 0.28, 0, 0.12) : 0;
+    this.stream += (stream - this.stream) * damp(1.5, dt);
+    const amount = Math.max(fold * 0.75, jump, this.stream);
     tunnel.visible = amount > 0.005;
     tunnel.quaternion.copy(c.rot);
     const tu = tunnel.material.uniforms;
     tu.uAmount!.value = amount;
     tu.uDeep!.value = jump;
+    // In cruise the way ahead stays clear.
+    tu.uClear!.value = amount > this.stream ? 0 : 1;
     tu.uGain!.value = 1.3 * lamp;
-    pipeline.look.warp = Math.max(fold * 0.35, jump * 0.5, this.spool * 0.16);
+    const blur = c.boosting * 0.1 + (rush > 0.4 ? (rush - 0.4) * 0.12 : 0);
+    pipeline.look.warp = Math.max(fold * 0.35, jump * 0.5, this.spool * 0.16, blur);
     world.dim = 1 - jump;
     pipeline.look.hurt *= Math.exp(-2.2 * dt);
     const low = this.mode === 'seat' && c.hull / c.maxHull < 0.25 ? 0.12 : 0;
@@ -2189,6 +2297,7 @@ export class Game {
       cruise: c.cruising ? clamp(Math.log10(Math.max(10, c.vel.length())) / 6, 0, 1) : 0,
       fold: Math.max(this.fold?.depth ?? 0, this.jump?.depth ?? 0),
       heat: this.heatFx,
+      rush: this.mode === 'seat' ? this.rushSound() : 0,
       wind:
         (this.mode === 'foot' && !this.walker.inside && !bay ? 1 : 0) *
         saturate(this.world.light.air * 1.2),
@@ -2223,6 +2332,14 @@ export class Game {
     }
   }
 
+  /** Air over the hull in an atmosphere; in space, only what the engines shake loose. */
+  private rushSound(): number {
+    const c = this.craft;
+    if (c.dead || c.landed) return 0;
+    const air = saturate(this.world.light.air * 1.6) * saturate(c.vel.length() / 900) ** 0.7;
+    return Math.max(air, c.boosting * 0.35, this.stream);
+  }
+
   /** What the ship says out loud when its state crosses a line. */
   private callouts(): void {
     const { craft: c, said } = this;
@@ -2251,6 +2368,12 @@ export class Game {
     return this.rig.seam ? ORE_NAMES[this.rig.seam.ore] : '';
   }
 }
+
+/** Presses a value toward -1..1; `half` is what gives one half. */
+const lean = (v: number, half: number) => v / (half + Math.abs(v));
+
+/** The fastest cruise, a tenth of light speed: minutes between planets, not hours. */
+const CRUISE_TOP = 3e7;
 
 const gunColor = (id: ShipId): [number, number, number] =>
   id === 'mintaka' ? [3.2, 6, 1] : id === 'alnitak' ? [7, 1.4, 0.5] : [6.4, 3.4, 0.5];
