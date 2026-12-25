@@ -16,10 +16,11 @@ import {
   Vector3,
   type Texture,
 } from 'three';
-import { AU, LIGHT_YEAR, clamp, damp, formatDistance, lerp } from '../core/math.ts';
+import { LIGHT_YEAR, clamp, damp, formatDistance, lerp } from '../core/math.ts';
 import { Rng } from '../core/rng.ts';
 import { regionName, starDistance } from '../galaxy/catalog.ts';
 import { ARMS, SUN, armStrength, starDensity } from '../galaxy/density.ts';
+import { GAME_AU } from '../galaxy/scale.ts';
 import { SOL_BODIES, julianDate, keplerPosition } from '../galaxy/sol.ts';
 import { starColor } from '../galaxy/startypes.ts';
 import { buildSystem } from '../galaxy/system.ts';
@@ -229,7 +230,7 @@ export class StarMap {
 
     const home = this.navs.find((n) => n.key === this.hostKey());
     this.goal.focus.copy(home?.at ?? new Vector3());
-    this.goal.zoom = home ? Math.max(home.radius * 90, 1.2e9) : AU * 4;
+    this.goal.zoom = home ? Math.max(home.radius * 90, 1.2e8) : GAME_AU * 4;
     if (game.destination) {
       this.mode = 'galaxy';
       this.star = game.destination;
@@ -456,7 +457,10 @@ export class StarMap {
       const t = i / n;
       if (def?.elements && def.rates) {
         const [x, y, z] = keplerPosition(def.elements, def.rates, now - (1 - t) * days);
-        pos.set([(x * AU) / r - u.x, (z * AU) / r - u.y, (-y * AU) / r - u.z], i * 3);
+        pos.set(
+          [(x * GAME_AU) / r - u.x, (z * GAME_AU) / r - u.y, (-y * GAME_AU) / r - u.z],
+          i * 3,
+        );
       } else {
         const a = (t - 1) * Math.PI * 2;
         const c = Math.cos(a);
@@ -516,9 +520,9 @@ export class StarMap {
         this.buildOrrery();
       }
       const back = same ? this.saved.system : undefined;
-      const far = Math.max(...next.bodies.filter((b) => !b.parent).map((b) => b.orbit), AU);
+      const far = Math.max(...next.bodies.filter((b) => !b.parent).map((b) => b.orbit), GAME_AU);
       this.goal.focus.copy(back?.focus ?? new Vector3());
-      this.goal.zoom = back?.zoom ?? Math.min(far * 1.6, AU * 14);
+      this.goal.zoom = back?.zoom ?? Math.min(far * 1.6, GAME_AU * 14);
       this.view.zoom = this.goal.zoom * 6;
     } else {
       const s = this.star ?? this.system.star;
@@ -548,7 +552,7 @@ export class StarMap {
       this.goal.zoom =
         family ||
         (nav.kind === 'star'
-          ? Math.min(AU * 6, nav.radius * 700)
+          ? Math.min(GAME_AU * 6, nav.radius * 700)
           : (nav.body?.radius ?? nav.radius * 100) * 4);
     }
     this.onChange();
@@ -580,7 +584,9 @@ export class StarMap {
 
   wheel(dy: number): void {
     const [lo, hi] =
-      this.mode === 'galaxy' ? [6, 150000] : [this.nav ? this.nav.radius * 2.4 : 2e6, AU * 220];
+      this.mode === 'galaxy'
+        ? [6, 150000]
+        : [this.nav ? this.nav.radius * 2.4 : 2e5, GAME_AU * 220];
     this.goal.zoom = clamp(this.goal.zoom * Math.exp(clamp(dy, -240, 240) * 0.0022), lo, hi);
     // Far out, the whole disc slides into the middle.
     if (this.mode === 'galaxy' && dy > 0 && this.goal.zoom > 30000)
@@ -1021,7 +1027,7 @@ export class StarMap {
           (i.n === this.nav ? -20 : 0) +
           rank[i.n.kind] +
           (i.n.body?.parent ? 1.5 : 0) -
-          Math.min(1, i.n.radius / 7e7);
+          Math.min(1, i.n.radius / 7e6);
         return s(a as never) - s(b as never);
       }) as { n: NavPoint; q: { x: number; y: number; d: number } }[];
 

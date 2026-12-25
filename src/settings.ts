@@ -9,7 +9,7 @@ export interface Settings {
   fov: number;
   /** Lowers the resolution when frames run long. */
   dynamicResolution: boolean;
-  volume: { master: number; music: number; effects: number; interface: number };
+  volume: { master: number; music: number; effects: number; interface: number; voice: number };
   sensitivity: number;
   invertY: boolean;
   shake: number;
@@ -67,7 +67,7 @@ export const defaultSettings = (): Settings => ({
   graphics: { ...PRESETS.high },
   fov: 68,
   dynamicResolution: true,
-  volume: { master: 0.8, music: 0.7, effects: 0.8, interface: 0.7 },
+  volume: { master: 0.8, music: 0.7, effects: 0.8, interface: 0.7, voice: 0.8 },
   sensitivity: 1,
   invertY: false,
   shake: 1,

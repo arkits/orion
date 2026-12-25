@@ -15,8 +15,9 @@ import {
   type PerspectiveCamera,
   type RingGeometry,
 } from 'three';
-import { AU, clamp, smoothstep } from '../core/math.ts';
+import { clamp, lerp, smoothstep } from '../core/math.ts';
 import type { Catalog } from '../galaxy/catalog.ts';
+import { GAME_AU, SCALE } from '../galaxy/scale.ts';
 import type { Body, StarSystem } from '../galaxy/types.ts';
 import type { TerrainTextures } from '../planet/material.ts';
 import { Planet, type PlanetAssets } from '../planet/planet.ts';
@@ -149,7 +150,7 @@ export class World {
   /** Unattenuated sunlight colour and strength at a distance from the star. */
   sunlightAt(position: Vector3, out: Vector3): Vector3 {
     const star = this.system!.stars[0]!;
-    const d = position.distanceTo(star.position) / AU;
+    const d = position.distanceTo(star.position) / GAME_AU;
     const flux = star.luminosity / Math.max(d * d, 1e-6);
     // Real flux spans ten orders of magnitude. Compress it so every world is playable.
     const level = SUN_LEVEL * clamp(flux ** 0.22, 0.12, 2.6);
@@ -227,7 +228,7 @@ export class World {
       s.surface.position.copy(at).sub(camera);
       s.corona.position.copy(s.surface.position);
       s.corona.quaternion.copy(cam.quaternion);
-      s.update(this.time, camera);
+      s.update(this.time, s.surface.position.length(), this.pipeline.look.exposureMax);
     });
 
     const toSun = this.light.dir.copy(star.position).sub(camera);
@@ -331,8 +332,13 @@ export class World {
 
     frame.sunDir!.copy(this.light.dir);
     frame.sunColor.copy(this.light.color).divideScalar(Math.max(SUN_LEVEL, 1));
-    const angular = star.radius / sunDistance;
-    frame.sunStrength = star.spectral === 'X' ? 0 : clamp(0.45 + angular * 30, 0.4, 1.5);
+    // As bright as at full scale, though the disc is larger.
+    const angular = (star.radius / sunDistance) * SCALE.distance;
+    frame.sunStrength =
+      star.spectral === 'X'
+        ? 0
+        : clamp(0.45 + angular * 30, 0.4, 1.5) *
+          lerp(1, 0.3, smoothstep(0.055, 0.2, star.radius / sunDistance));
     frame.blackHole =
       star.spectral === 'X'
         ? {

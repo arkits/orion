@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { AU } from '../src/core/math.ts';
 import { Catalog, SOL_ID, regionName, starDistance } from '../src/galaxy/catalog.ts';
+import { GAME_AU, SCALE } from '../src/galaxy/scale.ts';
 import { SUN, starDensity } from '../src/galaxy/density.ts';
 import { julianDate } from '../src/galaxy/sol.ts';
 import { buildSystem } from '../src/galaxy/system.ts';
@@ -56,7 +56,7 @@ describe('systems', () => {
   it('builds Sol with planets at the right distance and Earth where it should be', () => {
     const system = buildSystem(sol, [], Date.UTC(2000, 2, 20, 7, 35));
     const earth = system.bodies.find((b) => b.name === 'Earth')!;
-    expect(earth.position.length() / AU).toBeCloseTo(0.996, 2);
+    expect(earth.position.length() / GAME_AU).toBeCloseTo(0.996, 2);
     // At the March equinox the Sun sits at ecliptic longitude 0, so Earth is at 180 degrees.
     expect(
       earth.position
@@ -65,7 +65,39 @@ describe('systems', () => {
         .dot(new Vector3(-1, 0, 0)),
     ).toBeGreaterThan(0.9999);
     expect(earth.gravity).toBeCloseTo(9.82, 1);
+    expect(earth.period / 86400).toBeCloseTo(365.3, 0);
     expect(julianDate(Date.UTC(2000, 0, 1, 12))).toBe(2451545);
+  });
+
+  it('keeps planets at 1:10, moons at 1:6 and stars at full size', () => {
+    const system = buildSystem(sol, []);
+    const body = (name: string) => system.bodies.find((b) => b.name === name)!;
+    expect(body('Earth').radius).toBeCloseTo(637100, 0);
+    expect(body('Jupiter').radius).toBeCloseTo(6991100, 0);
+    expect(body('Moon').radius).toBeCloseTo(1737400 / 6, 0);
+    expect(system.stars[0]!.radius).toBe(6.957e8);
+    expect(body('Moon').position.distanceTo(body('Earth').position)).toBeCloseTo(3.844e7, -3);
+    expect(SCALE).toMatchObject({ distance: 0.1, planet: 0.1, moon: 1 / 6, star: 1 });
+  });
+
+  it('leaves room between everything it packs closer together', () => {
+    const near = catalog.near(SUN, 60).filter((s) => catalog.planetsOf(s).length);
+    const stars = [sol, ...near, ...catalog.sector(-1200, 0, 30)];
+    for (const star of stars) {
+      const { bodies, stations, stars: suns } = buildSystem(star, catalog.planetsOf(star));
+      for (const a of bodies) {
+        expect(a.position.length() - a.radius, a.name).toBeGreaterThan(suns[0]!.radius * 1.5);
+        for (const b of bodies)
+          if (a !== b)
+            expect(a.position.distanceTo(b.position), `${a.name} and ${b.name}`).toBeGreaterThan(
+              (a.rings?.outer ?? a.radius) + b.radius,
+            );
+      }
+      for (const s of stations)
+        expect(s.position.distanceTo(s.body!.position)).toBeGreaterThan(
+          s.body!.radius + (s.body!.atmosphere?.height ?? 0),
+        );
+    }
   });
 
   it('points the sky the right way round from Sol', () => {
@@ -91,7 +123,7 @@ describe('systems', () => {
         a.bodies.map((x) => [x.name, x.kind, x.radius]),
       );
       for (const body of a.bodies) {
-        expect(body.radius).toBeGreaterThan(1e5);
+        expect(body.radius).toBeGreaterThan(1e4);
         expect(body.position.length()).toBeGreaterThan(a.stars[0]!.radius);
         expect(Number.isFinite(body.gravity)).toBe(true);
       }

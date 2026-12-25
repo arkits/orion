@@ -65,8 +65,12 @@ export interface TerrainParams {
   kind: BodyKind;
   seed: number;
   radius: number;
-  /** Peak relief in metres. */
+  /** Peak relief in true metres, before `squash`. */
   relief: number;
+  /** Size of every landform against the real thing. */
+  squash: number;
+  /** Radius before the game's scale, for reading real elevation maps. */
+  trueRadius: number;
   /** Continental noise value that sits at sea level; no ocean when undefined. */
   seaLevel?: number;
   continents: number;
@@ -121,12 +125,12 @@ export interface Body {
   name: string;
   kind: BodyKind;
   parent: Body | null;
-  /** Metres. */
+  /** Metres, at the game's scale. */
   radius: number;
   /** Kilograms. */
   mass: number;
   gravity: number;
-  /** Metres from the parent (or star). */
+  /** Metres from the parent (or star), at the game's scale. */
   orbit: number;
   period: number;
   temperature: number;

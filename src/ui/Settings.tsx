@@ -214,6 +214,7 @@ export function SettingsPanel({ game, onClose }: { game: Game; onClose: () => vo
                 ['master', 'Everything'],
                 ['music', 'Music'],
                 ['effects', 'Ships and weapons'],
+                ['voice', 'Ship voice'],
                 ['interface', 'Interface'],
               ] as const
             ).map(([key, name]) => (

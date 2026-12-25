@@ -12,6 +12,7 @@ export const approach = (from: number, to: number, step: number) =>
   from < to ? Math.min(to, from + step) : Math.max(to, from - step);
 
 export const LIGHT_YEAR = 9.4607e15;
+/** True astronomical unit. The game flies through a smaller one, see galaxy/scale.ts. */
 export const AU = 1.495978707e11;
 export const LIGHT_SPEED = 299792458;
 export const G = 6.6743e-11;
@@ -20,8 +21,7 @@ export function formatDistance(m: number): string {
   if (m < 1000) return `${m.toFixed(0)} m`;
   if (m < 1e6) return `${(m / 1000).toFixed(m < 1e5 ? 1 : 0)} km`;
   if (m < 1e9) return `${(m / 1e6).toFixed(m < 1e8 ? 2 : 1)} Mm`;
-  if (m < 0.02 * AU) return `${(m / 1e9).toFixed(2)} Gm`;
-  if (m < 0.1 * LIGHT_YEAR) return `${(m / AU).toFixed(m < 10 * AU ? 3 : 1)} AU`;
+  if (m < 1e13) return `${(m / 1e9).toFixed(m < 1e10 ? 2 : m < 1e11 ? 1 : 0)} Gm`;
   return `${(m / LIGHT_YEAR).toFixed(2)} ly`;
 }
 

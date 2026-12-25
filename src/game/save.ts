@@ -12,6 +12,8 @@ export interface OwnedShip {
 
 export type Whereabouts =
   | { kind: 'docked'; port: string }
+  /** Wherever a jump into the system would end. */
+  | { kind: 'arrival' }
   | {
       kind: 'space';
       /** Body the coordinates are relative to, or null for the star. */
@@ -22,7 +24,7 @@ export type Whereabouts =
     };
 
 export interface Profile {
-  version: 1;
+  version: 2;
   callsign: string;
   credits: number;
   ships: OwnedShip[];
@@ -50,7 +52,7 @@ export function newShip(id: ShipId): OwnedShip {
 
 export function newProfile(callsign: string, system: string, port: string): Profile {
   return {
-    version: 1,
+    version: 2,
     callsign,
     credits: 4200,
     ships: [newShip('mintaka')],
@@ -73,8 +75,13 @@ export function loadProfile(): Profile | null {
   try {
     const text = localStorage.getItem(KEY);
     if (!text) return null;
-    const p = JSON.parse(text) as Profile;
-    return p.version === 1 && p.ships.length ? p : null;
+    const p = JSON.parse(text) as Omit<Profile, 'version'> & { version: number };
+    if (p.version === 1) {
+      // Worlds were ten times larger then, so old coordinates mean nothing now.
+      p.version = 2;
+      if (p.at.kind === 'space') p.at = { kind: 'arrival' };
+    }
+    return p.version === 2 && p.ships.length ? (p as Profile) : null;
   } catch {
     return null;
   }

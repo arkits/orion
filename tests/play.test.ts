@@ -56,8 +56,23 @@ describe('saves', () => {
     expect(loadProfile()).toEqual(p);
   });
 
+  it('from before the worlds shrank keep everything but the position', () => {
+    const p = newProfile('Test', 'sol', 'port');
+    p.credits = 77;
+    const old = {
+      ...p,
+      version: 1,
+      at: { kind: 'space', body: 'sol/earth', pos: [7e6, 0, 0], rot: [0, 0, 0, 1], landed: false },
+    };
+    store.set('orion.profile.1', JSON.stringify(old));
+    const now = loadProfile()!;
+    expect(now.credits).toBe(77);
+    expect(now.version).toBe(2);
+    expect(now.at).toEqual({ kind: 'arrival' });
+  });
+
   it('are ignored when damaged', () => {
-    store.set('orion.profile.1', '{"version":1,');
+    store.set('orion.profile.1', '{"version":2,');
     expect(loadProfile()).toBeNull();
   });
 

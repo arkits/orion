@@ -35,6 +35,8 @@ export interface ShipSpec {
   jumpRange: number;
   /** Third-person camera distance and height. */
   camera: [number, number];
+  /** Metres the pilot sits above the modelled eye point, to see over the dash. */
+  eye: number;
 }
 
 export const SHIPS: Record<ShipId, ShipSpec> = {
@@ -63,6 +65,7 @@ export const SHIPS: Record<ShipId, ShipSpec> = {
     mining: 1,
     jumpRange: 2400,
     camera: [21, 5.2],
+    eye: 0.16,
   },
   alnitak: {
     id: 'alnitak',
@@ -89,6 +92,7 @@ export const SHIPS: Record<ShipId, ShipSpec> = {
     mining: 1,
     jumpRange: 1800,
     camera: [40, 10],
+    eye: 0.05,
   },
   alnilam: {
     id: 'alnilam',
@@ -115,6 +119,7 @@ export const SHIPS: Record<ShipId, ShipSpec> = {
     mining: 3,
     jumpRange: 26000,
     camera: [56, 15],
+    eye: 0.16,
   },
 };
 

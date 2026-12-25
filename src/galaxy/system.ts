@@ -5,6 +5,7 @@ import { EARTH_AIR, makeAtmosphere, makeClouds, makeTerrain } from './bodies.ts'
 import { SGR_A_ID, SOL_ID, starDistance, type ExoplanetRow } from './catalog.ts';
 import { SUN } from './density.ts';
 import { outpostName, properName, roman, stationName } from './names.ts';
+import { compress } from './scale.ts';
 import { SOL_BODIES, julianDate, keplerPosition } from './sol.ts';
 import { luminosity, starColor, starMass, starRadius } from './startypes.ts';
 import type {
@@ -688,11 +689,13 @@ function buildCore(star: StarRef): StarSystem {
   };
 }
 
-/** Builds the same system every time for the same star. `now` only moves the real planets of Sol. */
+/**
+ * Builds the same system every time for the same star, at the game's scale.
+ * `now` only moves the real planets of Sol. */
 export function buildSystem(star: StarRef, known: ExoplanetRow[], now = Date.now()): StarSystem {
-  if (star.id === SOL_ID) return buildSol(star, now);
+  if (star.id === SOL_ID) return compress(buildSol(star, now));
   if (star.id === SGR_A_ID) return buildCore(star);
-  return buildProcedural(star, known);
+  return compress(buildProcedural(star, known));
 }
 
 /** Where a jump drops you: well clear of the star, or beside something interesting. */

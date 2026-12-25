@@ -16,6 +16,7 @@ const view = document.querySelector<HTMLCanvasElement>('#view')!;
 const hudCanvas = document.querySelector<HTMLCanvasElement>('#hud')!;
 const audio = new Audio();
 audio.volume(settings.volume);
+audio.preload();
 for (const type of ['pointerdown', 'keydown'] as const)
   window.addEventListener(type, () => audio.unlock());
 

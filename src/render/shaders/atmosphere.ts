@@ -266,20 +266,28 @@ vec2 shell(float a, float mu) {
   return vec2(-b - d, -b + d);
 }
 
-float cloudDensity(vec3 dir, float h, float lod, bool fine) {
+// Below zero is clear air, more so the further the nearest cloud.
+float cloudDensity(vec3 dir, float h, float lod) {
   float y = clamp((h - uCloudShell.x) / (uCloudShell.y - uCloudShell.x), 0.0, 1.0);
   float cover = cloudCover(dir, lod);
-  if (cover < 0.01) return 0.0;
-  float profile = smoothstep(0.0, 0.12, y) * smoothstep(1.0, 0.35 + cover * 0.35, y);
-  vec3 p = dir * (uRadius + h) / 34000.0 + uCloudSeed + vec3(uTime * 0.00012, 0.0, 0.0);
-  float base = textureLod(tCloudNoise, p, max(0.0, lod - 1.2)).r;
-  float d = cover * profile - (1.0 - base) * 0.62;
-  if (d <= 0.0) return 0.0;
-  if (fine) {
-    vec2 e = textureLod(tCloudNoise, p * 7.3 + vec3(0.0, uTime * 0.0004, 0.0), max(0.0, lod + 1.6)).gb;
-    d -= (e.x * 0.7 + e.y * 0.3) * 0.2 * (1.0 - d);
+  if (cover < 0.01) return -1.0;
+  float profile = smoothstep(0.0, 0.1, y) * smoothstep(1.0, 0.25 + cover * 0.3, y);
+  // The noise is 64 texels a side; lod counts from the largest tile, 21 km.
+  vec3 p = dir * (uRadius + h) / 21000.0 + uCloudSeed + vec3(uTime * 0.00018, 0.0, 0.0);
+  float base = textureLod(tCloudNoise, p, max(0.0, lod)).r;
+  float d = cover * profile - (1.0 - base) * 0.46;
+  if (d <= 0.0) return d - 0.12;
+  // Heaps a kilometre across, and smaller ones on their backs.
+  vec3 q = p * 2.4 + base * 0.12;
+  d -= (1.0 - textureLod(tCloudNoise, q, max(0.0, lod + 1.3)).g) * 0.46;
+  if (d > 0.0) {
+    float e = lod < 2.5 ? textureLod(tCloudNoise, q * 3.9 + vec3(0.0, uTime * 0.0004, 0.0), max(0.0, lod + 3.2)).g : 0.55;
+    float w = lod < 0.0 ? textureLod(tCloudNoise, q * 15.0 + e * 0.4, max(0.0, lod + 5.2)).b : 0.55;
+    e = e * 0.68 + w * 0.32;
+    // Billows on top, torn wisps underneath.
+    d -= mix(e, 1.0 - e, smoothstep(0.05, 0.3, y)) * 0.3 * (1.0 - 0.6 * smoothstep(0.1, 0.5, d));
   }
-  return clamp(d * 2.6, 0.0, 1.0);
+  return min(d * 4.5, 1.0);
 }
 
 void main() {
@@ -323,29 +331,27 @@ void main() {
       float thick = uCloudShell.y - uCloudShell.x;
       b = min(b, a + max(thick * 26.0, 90000.0));
       if (b > a) {
-        float span = b - a;
-        int n = int(clamp(span / (thick * 0.13), float(CLOUD_STEPS) * 0.3, float(CLOUD_STEPS)));
+        float budget = 40.0 / float(CLOUD_STEPS);
         float phase = mix(hg(cosSun, 0.62), hg(cosSun, -0.22), 0.42) + 0.035;
         float weight = 0.0;
         float sumT = 0.0;
-        float last = 0.0;
-        for (int i = 0; i < CLOUD_STEPS; i++) {
-          if (i >= n || cloudClear < 0.03) break;
-          float q = (float(i) + jitter) / float(n);
-          float qn = float(i + 1) / float(n);
-          float bend = span > thick * 8.0 ? 1.7 : 1.0;
-          float t = a + span * pow(q, bend);
-          float next = span * pow(qn, bend);
-          float dt = next - last;
-          last = next;
+        float t = a + thick * 0.025 * budget * jitter;
+        for (int i = 0; i < CLOUD_STEPS + 24; i++) {
+          if (t > b || cloudClear < 0.03) break;
+          float stride = max(thick * 0.1, (t - a) * 0.09) * budget;
           float h = heightAt(t, mu);
           vec3 pos = camera + dir * t;
           vec3 up = normalize(pos);
-          float lod = log2(max(1.0, t * uPixelAngle / 260.0));
-          float d = cloudDensity(uToBody * up, h, lod, true);
-          if (d <= 0.001) continue;
+          float lod = log2(max(0.001, t * uPixelAngle / 328.0));
+          float d = cloudDensity(uToBody * up, h, lod);
+          // Short steps inside cloud, longer ones the further it is.
+          float dt = stride * (d > 0.0 ? 0.25 : clamp(-d * 4.0, 0.25, 1.0));
+          if (d <= 0.001) {
+            t += dt;
+            continue;
+          }
           float shade = 0.0;
-          float reach = thick * 0.09;
+          float reach = thick * 0.035;
           float at = 0.0;
           float ms = dot(up, uSunDir);
           for (int s = 0; s < 4; s++) {
@@ -353,11 +359,11 @@ void main() {
             vec3 lp = pos + uSunDir * at;
             float lh = h + at * ms;
             if (lh > uCloudShell.y) break;
-            shade += cloudDensity(uToBody * normalize(lp), lh, lod + 1.0, false) * reach;
-            reach *= 1.7;
+            shade += max(0.0, cloudDensity(uToBody * normalize(lp), lh, lod + 0.7 * float(s))) * reach;
+            reach *= 2.2;
           }
-          float ext = d * 0.011;
-          float tau = shade * 0.011;
+          float ext = d * 0.014;
+          float tau = shade * 0.014;
           // Two scattering octaves keep thick cloud from going black.
           float lit = exp(-tau) * phase + exp(-tau * 0.24) * 0.055 + exp(-tau * 0.06) * 0.02;
           float powder = 1.0 - 0.55 * exp(-d * 5.0);
@@ -370,6 +376,7 @@ void main() {
           weight += cloudClear * (1.0 - clear);
           sumT += t * cloudClear * (1.0 - clear);
           cloudClear *= clear;
+          t += dt;
         }
         if (weight > 0.001) cloudT = sumT / weight;
         cloudClear = cloudClear < 0.03 ? 0.0 : cloudClear;

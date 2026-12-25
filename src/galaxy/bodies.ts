@@ -218,6 +218,8 @@ export function makeTerrain(
     kind,
     seed: rng.int(1, 1e6),
     radius,
+    trueRadius: radius,
+    squash: 1,
     relief,
     continents: rng.range(1.1, 2.4),
     mountains: 0.5,

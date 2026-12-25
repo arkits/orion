@@ -220,15 +220,19 @@ export class ShipModel {
   }
 
   /** Opens doors near a point in ship space, or all of them shut with null. */
-  openDoors(near: Vector3 | null, dt: number): void {
+  /** Slides doors for whoever stands at them; true when one begins to move. */
+  openDoors(near: Vector3 | null, dt: number): boolean {
+    let moved = false;
     for (const d of this.doors) {
       const want =
         near &&
         Math.hypot(near.x - d.pos.x, near.z - d.pos.z) < 2 &&
         Math.abs(near.y - d.pos.y) < 3;
+      if (d.open === (want ? 0 : 1)) moved = true;
       d.open = approach(d.open, want ? 1 : 0, dt * 2.4);
       d.node.position.copy(d.home).addScaledVector(d.slide, smoothstep(0, 1, d.open));
     }
+    return moved;
   }
 
   update(s: ShipVisualState): void {

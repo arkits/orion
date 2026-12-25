@@ -1,5 +1,5 @@
 import { Mesh, Object3D, PointLight, Quaternion, SpotLight, Vector3 } from 'three';
-import type { Audio } from '../audio/audio.ts';
+import type { Audio, Line, Sound } from '../audio/audio.ts';
 import { Input } from '../core/input.ts';
 import { clamp, damp, saturate, smoothstep } from '../core/math.ts';
 import { Catalog, SOL_ID, starDistance } from '../galaxy/catalog.ts';
@@ -184,9 +184,11 @@ export class Game {
       {
         playerHit: (damage, from, hull) => this.onHit(damage, from, hull),
         killed: (npc, mine) => this.onKill(npc, mine),
-        fired: (at, player) =>
-          this.audio.play(player ? 'gun' : 'enemyGun', this.loudness(at, 1600), this.panTo(at)),
-        boom: (at, size) => this.audio.play('boom', this.loudness(at, 5000) * (size / 9)),
+        fired: (at, player) => {
+          const sound = player ? (this.spec.id === 'mintaka' ? 'gun' : 'gunHeavy') : 'enemyGun';
+          this.hear(sound, at, 1600, 0.8);
+        },
+        boom: (at, size) => this.hear('boom', at, 9000, clamp(size / 7, 0.5, 1.3)),
         struck: () => {
           this.hitMarker = 0.18;
           this.audio.play('hit', 0.5);
@@ -311,6 +313,20 @@ export class Game {
     c.landed = this.ground;
   }
 
+  /** Hangs the ship in space where a jump would have dropped it. */
+  private placeAtEdge(): void {
+    const c = this.craft;
+    c.pos.copy(arrivalPoint(this.system));
+    const host = this.system.stations[0]?.body ?? this.system.bodies[0];
+    const look = (host ?? this.system.stars[0]!).position.clone().sub(c.pos);
+    c.rot.copy(lookAlong(look.normalize(), new Vector3(0, 1, 0)));
+    c.model.gearDown = false;
+    c.model.gear = 0;
+    this.camera.copy(c.pos);
+    this.world.update(this.camera, 0);
+    this.ground = null;
+  }
+
   async enterMenu(profile: Profile | null): Promise<void> {
     this.mode = 'menu';
     this.input.enabled = false;
@@ -351,6 +367,7 @@ export class Game {
     this.buildCraft();
     this.fx.clear();
     if (p.at.kind === 'docked') await this.placeAtPort(p.at.port);
+    else if (p.at.kind === 'arrival') this.placeAtEdge();
     else {
       const at = p.at;
       const c = this.craft;
@@ -388,7 +405,7 @@ export class Game {
     await sleep(120);
     while (performance.now() < until) {
       const near = this.world.nearest;
-      if (!near || near.altitude > 3e6 || near.planet?.settled) return;
+      if (!near || near.altitude > near.body.radius * 0.6 || near.planet?.settled) return;
       await sleep(60);
     }
   }
@@ -704,11 +721,13 @@ export class Game {
       if (!g || g.altitude > 60) {
         c.model.gearDown = false;
         this.audio.play('gear', 0.6);
+        this.audio.say('gearUp');
       }
     }
     if (i.hit('gear') && !c.landed) {
       c.model.gearDown = !c.model.gearDown;
       this.audio.play('gear', 0.8);
+      this.audio.say(c.model.gearDown ? 'gearDown' : 'gearUp');
     }
     if (i.hit('tool')) {
       this.tool = this.tool === 'guns' ? 'laser' : 'guns';
@@ -739,6 +758,7 @@ export class Game {
     if (k.cruise) {
       k.cruise = false;
       this.audio.play('cruiseOff', 0.8);
+      this.audio.say('cruiseOff');
       return;
     }
     const why = this.craft.landed
@@ -754,6 +774,7 @@ export class Game {
     k.throttle = Math.max(k.throttle, 0.75);
     this.craft.model.gearDown = false;
     this.audio.play('cruiseOn', 0.8);
+    this.audio.say('cruiseOn');
   }
 
   private moveShip(dt: number): void {
@@ -903,6 +924,7 @@ export class Game {
     this.controls.cruise = false;
     this.stick.x = this.stick.y = 0;
     this.audio.play('land', 0.9);
+    this.audio.say('touchdown');
     this.shake = Math.max(this.shake, 0.25);
     if (g.kind !== 'hangar')
       this.fx.dust(
@@ -994,7 +1016,8 @@ export class Game {
     this.controls.cruise = false;
     this.autoland = null;
     this.craft.model.gearDown = false;
-    this.audio.play('spool', 1);
+    this.audio.play('spool', 0.9);
+    this.audio.say('jumpCharging');
   }
 
   driveBlock(): string | null {
@@ -1009,7 +1032,7 @@ export class Game {
       return null;
     }
     if (!this.nav) return 'No destination: open the map or press target';
-    if (this.nav.at.distanceTo(c.pos) - this.nav.radius < 1.2e6 && this.nav.kind !== 'body')
+    if (this.nav.at.distanceTo(c.pos) - this.nav.radius < 4e5 && this.nav.kind !== 'body')
       return 'Too close to fold: use cruise';
     if (this.nav.kind === 'body' && this.nav.at.distanceTo(c.pos) < this.nav.radius * 1.9)
       return 'Already there';
@@ -1044,7 +1067,7 @@ export class Game {
       this.audio.play('fold', 1);
     } else if (kind === 'jump' && this.destination) {
       this.jump = new Jump(this.destination);
-      this.audio.play('jump', 1);
+      this.audio.play('fold', 1);
     }
   }
 
@@ -1072,7 +1095,7 @@ export class Game {
     );
     let n = 0;
     if (wanted) n = wanted.kills! - wanted.done;
-    else if (profile.tutorial >= 5 && distance > 1e9 && this.time > this.encounter) {
+    else if (profile.tutorial >= 5 && distance > 1e8 && this.time > this.encounter) {
       const risk = nav?.kind === 'field' ? 0.7 : nav?.kind === 'station' ? 0.05 : 0.2;
       if (Math.random() < risk * (1.15 - system.security)) n = 1 + Math.floor(Math.random() * 2.4);
     }
@@ -1093,6 +1116,7 @@ export class Game {
       this.combat.spawnRaider(at, c.pos, lvl);
     }
     this.notice(n > 1 ? `${n} raiders ahead` : 'Raider ahead', 'bad', 5);
+    this.audio.say('hostile', true);
     this.targetHostile();
   }
 
@@ -1129,6 +1153,7 @@ export class Game {
       this.jump = null;
       this.controls.throttle = 0.4;
       this.audio.play('arrive', 1);
+      this.audio.say('jumpComplete');
       this.shake = 0.7;
       const s = this.system;
       this.notice(`${s.star.name}`, 'good', 6);
@@ -1209,7 +1234,10 @@ export class Game {
     const ok = v.length() < 6000 && this.craft.forward.angleTo(v) < 0.34;
     const was = this.lockOn;
     this.lockOn = clamp(this.lockOn + (ok ? dt / 1.5 : -dt * 1.5), 0, 1);
-    if (was < 1 && this.lockOn >= 1) this.audio.play('locked', 0.8);
+    if (was < 1 && this.lockOn >= 1) {
+      this.audio.play('locked', 0.8);
+      this.audio.say('targetLocked');
+    }
   }
 
   // ----------------------------------------------------------------- weapons
@@ -1266,6 +1294,7 @@ export class Game {
       if (c.heat >= 1) {
         c.overheated = true;
         this.audio.play('overheat', 0.8);
+        this.audio.say('overheated');
       }
       this.shake = Math.max(this.shake, 0.06);
     }
@@ -1304,7 +1333,7 @@ export class Game {
   ): void {
     if (result === 'burst') {
       this.fx.explosion(at, new Vector3(), size);
-      this.audio.play('boom', 0.7);
+      this.audio.play('burst', 0.9);
       this.notice('Overcharged: the seam blew apart', 'bad', 3);
       return;
     }
@@ -1324,8 +1353,10 @@ export class Game {
     ui.touch();
   }
 
-  private loudness(at: Vector3, range: number): number {
-    return clamp(1 - at.distanceTo(this.camera) / range, 0, 1) ** 2;
+  /** Plays a sound somewhere in the world: quieter, duller and to one side. */
+  private hear(sound: Sound, at: Vector3, range: number, gain = 1): void {
+    const far = clamp(at.distanceTo(this.camera) / range, 0, 1);
+    this.audio.play(sound, gain * (1 - far) ** 2, this.panTo(at), far);
   }
   private panTo(at: Vector3): number {
     const v = at.clone().sub(this.camera);
@@ -1354,6 +1385,7 @@ export class Game {
     p.stats.kills++;
     this.earn(npc.bounty);
     this.notice(`${npc.name} destroyed. Bounty ${npc.bounty} cr`, 'good', 5);
+    this.audio.say('targetDestroyed');
     for (const m of p.missions)
       if (m.kind === 'bounty' && m.system === this.system.star.id && m.done < m.kills!) {
         m.done++;
@@ -1464,8 +1496,10 @@ export class Game {
     this.spoolKind = null;
     this.walker.enterShip(c.model.anchor('seatExit'), 0);
     this.chase = false;
-    if (c.landed) c.model.rampOpen = true;
-    else this.controls.throttle = 0;
+    if (c.landed) {
+      c.model.rampOpen = true;
+      this.audio.play('ramp', 0.8);
+    } else this.controls.throttle = 0;
     this.audio.play('seat', 0.8);
   }
 
@@ -1491,7 +1525,7 @@ export class Game {
     const side = clamp(i.axis('strafeRight', 'strafeLeft') + lx, -1, 1);
     const run = i.down('boost');
     if (w.inside) {
-      c.model.openDoors(w.feet, dt);
+      if (c.model.openDoors(w.feet, dt)) this.audio.play('door', 0.7);
       const out = w.stepInside(c, fwd, side, run, dt);
       const g = this.places.ground(c.toWorld(w.feet.clone()));
       if (out && g) {
@@ -1519,7 +1553,7 @@ export class Game {
           };
           if (i.hit('interact') && w.feet.z < ramp.min[1] + 0.3) {
             c.model.rampOpen = !c.model.rampOpen;
-            this.audio.play('gear', 0.7);
+            this.audio.play('ramp', 0.9);
           }
         }
       }
@@ -1692,6 +1726,7 @@ export class Game {
     this.earn(m.reward);
     this.notice(`Contract paid: ${m.reward.toLocaleString('en-US')} cr`, 'good', 6);
     this.audio.play('reward', 1);
+    this.audio.say('contractComplete');
   }
 
   /** Hands over whatever contracts are due at a port. */
@@ -1863,6 +1898,7 @@ export class Game {
       );
       this.sway.lerp(accel, damp(5, dt));
       const eye = c.model.anchor('camera').add(this.sway);
+      eye.y += this.spec.eye;
       eye.x += jitter(71) * shake * 0.03;
       eye.y += jitter(83) * shake * 0.03;
       c.toWorld(eye);
@@ -2066,7 +2102,11 @@ export class Game {
   private updateAudio(dt: number): void {
     const c = this.craft;
     const inside = this.mode === 'seat' ? !this.chase : this.walker.inside;
+    const bay = !!this.places.hangarAt(this.camera);
+    const beam = this.firing && (this.tool === 'laser' || this.mode === 'foot');
     this.audio.engine({
+      ship: this.spec.id,
+      power: c.dead ? 0 : c.landed && this.mode === 'foot' ? 0.35 : 1,
       thrust: c.dead ? 0 : c.thrust,
       hover: c.dead ? 0 : c.hover,
       boost: c.boosting,
@@ -2074,15 +2114,17 @@ export class Game {
       fold: Math.max(this.fold?.depth ?? 0, this.jump?.depth ?? 0),
       heat: this.heatFx,
       wind:
-        (this.mode === 'foot' && !this.walker.inside && !this.places.hangarAt(this.camera)
-          ? 0.5
-          : 0) * saturate(this.world.light.air * 1.2),
-      laser:
-        this.firing && (this.tool === 'laser' || this.mode === 'foot') ? 0.4 + this.rig.charge : 0,
-      size: this.spec.id === 'alnilam' ? 1 : this.spec.id === 'alnitak' ? 0.5 : 0,
-      inside: inside ? 1 : 0,
-      outside: this.mode === 'foot' && !this.walker.inside ? c.pos.distanceTo(this.camera) : 0,
-      dt,
+        (this.mode === 'foot' && !this.walker.inside && !bay ? 1 : 0) *
+        saturate(this.world.light.air * 1.2),
+      laser: beam ? (this.mode === 'foot' ? 0.6 : 1) : 0,
+      charge: beam ? this.rig.charge : 0,
+      jet: this.mode === 'foot' && this.walker.jetting ? 1 : 0,
+      hangar: bay ? 1 : 0,
+      inside,
+      outside:
+        this.mode === 'foot' && !this.walker.inside
+          ? Math.max(0.1, c.pos.distanceTo(this.camera) - c.radius)
+          : 0,
     });
     const fight = this.combat.hostiles.some((n) => n.craft.pos.distanceTo(c.pos) < 7000);
     const g = this.ground;
@@ -2096,6 +2138,7 @@ export class Game {
               ? 'surface'
               : 'calm',
       );
+    this.callouts();
     const fuel = this.ship;
     if (!c.landed && !this.jump) fuel.fuel = Math.min(1, fuel.fuel + dt * 0.0007);
     if (this.heatFx > 0.4 !== this.wasWarm) {
@@ -2103,6 +2146,30 @@ export class Game {
       if (this.wasWarm) this.notice('Entry heating', 'warn', 3);
     }
   }
+
+  /** What the ship says out loud when its state crosses a line. */
+  private callouts(): void {
+    const { craft: c, said } = this;
+    const g = this.ground;
+    const fall = g && !c.landed ? -c.vel.dot(g.up) : 0;
+    const now = {
+      shieldsDown: c.shield <= 0,
+      hullCritical: c.hull < c.maxHull * 0.3,
+      fuelLow: this.ship.fuel < 0.12,
+      holdFull: holdFree(this.profile) <= 0,
+      atmosphere: !!g?.body?.atmosphere && g.altitude < g.body.atmosphere.height * 0.8,
+      pullUp: !!g && !this.autoland && fall > 25 && g.altitude < fall * 3.2,
+    };
+    const quiet = c.dead || !this.audible;
+    this.audible = this.mode !== 'dead' && !this.fold && !this.jump;
+    for (const line of Object.keys(now) as (keyof typeof now)[]) {
+      const on = now[line];
+      if (on && !said[line] && !quiet) this.audio.say(line, line !== 'atmosphere');
+      said[line] = on;
+    }
+  }
+  private readonly said: Partial<Record<Line, boolean>> = {};
+  private audible = false;
 
   oreName(): string {
     return this.rig.seam ? ORE_NAMES[this.rig.seam.ore] : '';

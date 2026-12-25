@@ -533,6 +533,7 @@ export class Hud {
     if (g.jump) return;
     const from = g.craft.pos;
     const here = g.world.nearest?.body;
+    const star = g.system.stars[0]!;
     // Places. The chosen one is always drawn, the rest only when near or large.
     const labels: { x: number; y: number }[] = [];
     const free = (x: number, y: number) =>
@@ -551,14 +552,15 @@ export class Hud {
         if (g.fold || g.craft.landed) continue;
         if (
           n.kind === 'settlement' &&
-          (d > 3e6 || this.behindBody(n.at, n.body!.position, n.body!.radius))
+          (d > 6e5 || this.behindBody(n.at, n.body!.position, n.body!.radius))
         )
           continue;
-        if (n.kind === 'station' && d > 4e8) continue;
-        if (n.kind === 'field' && d > 5e9) continue;
-        if (n.kind === 'body' && (d < n.radius * 3.4 || (n.body!.parent && d > 4e10))) continue;
+        if (n.kind === 'station' && d > 4e7) continue;
+        if (n.kind === 'field' && d > 5e8) continue;
+        if (n.kind === 'body' && (d < n.radius * 3.4 || (n.body!.parent && d > 4e9))) continue;
         if (n.kind === 'star') continue;
         if (here && n.body !== here && this.behindBody(n.at, here.position, here.radius)) continue;
+        if (this.behindBody(n.at, star.position, star.radius * 1.15)) continue;
         if (g.combat.hostiles.length) continue;
       }
       if (chosen && n.kind === 'body' && d < n.radius * 1.25) continue;

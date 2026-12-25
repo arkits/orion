@@ -1,0 +1,707 @@
+{
+  "tool": "ElevenLabs eleven_text_to_sound_v3 (sounds) and eleven_v4 (voice)",
+  "sounds": {
+    "gun": {
+      "level": -18,
+      "max": 0.45,
+      "takes": ["gun_light.0", "gun_light.1", "gun_light.2", "gun_light.3"],
+      "eq": [[5500, -4, 0.8]]
+    },
+    "gunHeavy": {
+      "level": -14,
+      "max": 0.9,
+      "takes": ["gun_heavyb.0", "gun_heavyb.1", "gun_heavyb.2", "gun_heavyb.3"]
+    },
+    "enemyGun": {
+      "level": -14,
+      "max": 0.6,
+      "takes": ["gun_enemy.0", "gun_enemy.1", "gun_enemy.2"]
+    },
+    "hit": {
+      "level": -22,
+      "max": 0.2,
+      "takes": ["hit.1", "hit.2"]
+    },
+    "shieldHit": {
+      "level": -14,
+      "max": 1,
+      "takes": ["shield_hit.1", "shield_hit.2", "shield_hit.3"]
+    },
+    "hullHit": {
+      "level": -12,
+      "max": 1.1,
+      "takes": ["hull_hit.0", "hull_hit.1", "hull_hit.2", "hull_hit.3"]
+    },
+    "boom": {
+      "level": -7,
+      "max": 4.5,
+      "takes": ["boom.0", "boom.1", "boom.2", "boom.3"]
+    },
+    "missile": {
+      "level": -10,
+      "max": 2.6,
+      "takes": ["missile.0", "missile.1", "missile.3"],
+      "eq": [[1500, 3, 0.8]]
+    },
+    "overheat": {
+      "level": -17,
+      "max": 2.2,
+      "takes": ["overheat.0", "overheat.1"]
+    },
+    "crash": {
+      "level": -10,
+      "max": 2.2,
+      "takes": ["crash.1", "crash.3"]
+    },
+    "crack": {
+      "level": -12,
+      "max": 2,
+      "takes": ["crack.1", "crack.2"]
+    },
+    "crackWeak": {
+      "level": -15,
+      "max": 0.8,
+      "takes": ["crack_weak.1", "crack_weak.2", "crack_weak.3"]
+    },
+    "burst": {
+      "level": -10,
+      "max": 3,
+      "takes": ["burst.1", "burst.2", "burst.3"]
+    },
+    "pickup": {
+      "level": -16,
+      "max": 1.2,
+      "takes": ["pickup.1", "pickup.3"]
+    },
+    "gear": {
+      "level": -16,
+      "max": 2.6,
+      "takes": ["gear.0", "gear.2"]
+    },
+    "ramp": {
+      "level": -16,
+      "max": 2.9,
+      "takes": ["rampb.2"]
+    },
+    "door": {
+      "level": -17,
+      "max": 1.8,
+      "takes": ["door.0"]
+    },
+    "land": {
+      "level": -12,
+      "max": 1.7,
+      "takes": ["landb.0", "landb.2", "landb.3"]
+    },
+    "takeoff": {
+      "level": -16,
+      "max": 3.8,
+      "takes": ["takeoff.0", "takeoff.1", "takeoff.2"],
+      "eq": [[180, -4, 0.9]]
+    },
+    "spool": {
+      "level": -16,
+      "max": 4.5,
+      "takes": ["spool.0", "spool.2"],
+      "eq": [[3000, -4, 0.9]]
+    },
+    "fold": {
+      "level": -10,
+      "max": 4.2,
+      "takes": ["fold.0", "fold.2", "fold.3"]
+    },
+    "arrive": {
+      "level": -11,
+      "max": 3,
+      "takes": ["arrive.2"]
+    },
+    "cruiseOn": {
+      "level": -14,
+      "max": 2.8,
+      "takes": ["cruise_on.0", "cruise_on.2"]
+    },
+    "cruiseOff": {
+      "level": -15,
+      "max": 2.8,
+      "takes": ["cruise_off.0", "cruise_off.2"]
+    },
+    "seat": {
+      "level": -19,
+      "max": 1.2,
+      "takes": ["seat.0", "seat.3"]
+    },
+    "step": {
+      "level": -21,
+      "max": 0.5,
+      "takes": ["step_metal.0", "step_metal.1", "step_metal.3"]
+    },
+    "stepSoft": {
+      "level": -22,
+      "max": 0.5,
+      "takes": ["step_soft.0", "step_soft.1", "step_soft.2"]
+    },
+    "death": {
+      "level": -9,
+      "max": 5.5,
+      "takes": ["death.1"]
+    },
+    "locked": {
+      "level": -20,
+      "max": 1,
+      "takes": ["locked.0"]
+    },
+    "alert": {
+      "level": -20,
+      "max": 1,
+      "takes": ["alert.2"]
+    },
+    "warn": {
+      "level": -22,
+      "max": 1,
+      "takes": ["warn.3"]
+    },
+    "notice": {
+      "level": -23,
+      "max": 1.2,
+      "takes": ["notice.0"]
+    },
+    "click": {
+      "level": -23,
+      "max": 0.07,
+      "takes": ["clickb.1"]
+    },
+    "hover": {
+      "level": -31,
+      "max": 0.1,
+      "takes": ["ui_hover.0"]
+    },
+    "open": {
+      "level": -23,
+      "max": 0.9,
+      "takes": ["open.0"]
+    },
+    "close": {
+      "level": -24,
+      "max": 0.8,
+      "takes": ["close.2"]
+    },
+    "confirm": {
+      "level": -21,
+      "max": 1,
+      "takes": ["confirm.1"]
+    },
+    "deny": {
+      "level": -20,
+      "max": 0.8,
+      "takes": ["deny.2"]
+    },
+    "trade": {
+      "level": -21,
+      "max": 0.9,
+      "takes": ["trade.1"]
+    },
+    "reward": {
+      "level": -18,
+      "max": 1.6,
+      "takes": ["rewardb.1"]
+    },
+    "incoming": {
+      "level": -20,
+      "max": 1,
+      "takes": ["incoming.3"]
+    }
+  },
+  "loops": {
+    "engineMintaka": {
+      "level": -20,
+      "take": "engine_mintaka.0"
+    },
+    "engineAlnitak": {
+      "level": -20,
+      "take": "engine_alnitak.0"
+    },
+    "engineAlnilam": {
+      "level": -20,
+      "take": "engine_alnilam.0"
+    },
+    "thrust": {
+      "level": -20,
+      "take": "thrust.0"
+    },
+    "boost": {
+      "level": -20,
+      "take": "boostb.1",
+      "eq": [[180, -3, 0.8]]
+    },
+    "hoverJets": {
+      "level": -20,
+      "take": "hoverb.2"
+    },
+    "cruise": {
+      "level": -20,
+      "take": "cruise.1",
+      "eq": [[600, -2, 0.7]]
+    },
+    "fold": {
+      "level": -20,
+      "take": "fold_loop.0"
+    },
+    "laser": {
+      "level": -20,
+      "take": "laserb.1",
+      "eq": [
+        [3500, -4, 0.9],
+        [150, 5, 0.8],
+        [7500, -8, 0.6]
+      ]
+    },
+    "charge": {
+      "level": -20,
+      "take": "charge.1"
+    },
+    "wind": {
+      "level": -20,
+      "take": "wind.1"
+    },
+    "entry": {
+      "level": -20,
+      "take": "entryb.1"
+    },
+    "cabin": {
+      "level": -20,
+      "take": "cabin.0"
+    },
+    "hangar": {
+      "level": -20,
+      "take": "hangar.0"
+    },
+    "jetpack": {
+      "level": -20,
+      "take": "jetpack.1"
+    }
+  },
+  "voice": {
+    "level": -17,
+    "take": "voice.0",
+    "lines": [
+      "welcome",
+      "gearDown",
+      "gearUp",
+      "touchdown",
+      "shieldsDown",
+      "hullCritical",
+      "missileInbound",
+      "targetLocked",
+      "jumpCharging",
+      "jumpComplete",
+      "overheated",
+      "cruiseOn",
+      "cruiseOff",
+      "holdFull",
+      "fuelLow",
+      "pullUp",
+      "atmosphere",
+      "contractComplete",
+      "hostile",
+      "targetDestroyed"
+    ]
+  },
+  "sources": {
+    "gun_light.0": {
+      "prompt": "Light sci-fi repeater cannon, one single shot, sharp crack with a punchy low thump, dry",
+      "generation": "51upuRoBoocGqAoJV3EO"
+    },
+    "gun_light.1": {
+      "prompt": "Light sci-fi repeater cannon, one single shot, sharp crack with a punchy low thump, dry",
+      "generation": "7DTsceWo36Q3yb3ljYY5"
+    },
+    "gun_light.3": {
+      "prompt": "Light sci-fi repeater cannon, one single shot, sharp crack with a punchy low thump, dry",
+      "generation": "wROhhRllZIoFyckJXDpP"
+    },
+    "gun_heavyb.0": {
+      "prompt": "Tank cannon blast layered with an electric discharge, deep sub punch, metallic recoil clank, one short shot, realistic",
+      "generation": "Fc9Ow32GsQYQVASyuhnk"
+    },
+    "gun_heavyb.1": {
+      "prompt": "Tank cannon blast layered with an electric discharge, deep sub punch, metallic recoil clank, one short shot, realistic",
+      "generation": "UeM908pRZRBACkCJB1zu"
+    },
+    "gun_heavyb.2": {
+      "prompt": "Tank cannon blast layered with an electric discharge, deep sub punch, metallic recoil clank, one short shot, realistic",
+      "generation": "Vk1Orp8VwrboQgnwrulK"
+    },
+    "gun_enemy.0": {
+      "prompt": "Distorted scavenger energy gun, one single shot, harsh buzzing snap, gritty",
+      "generation": "Ntx75dH52jjjfNUv1CbJ"
+    },
+    "gun_enemy.1": {
+      "prompt": "Distorted scavenger energy gun, one single shot, harsh buzzing snap, gritty",
+      "generation": "jf1aybjwfbcrSf2D8LvJ"
+    },
+    "gun_enemy.2": {
+      "prompt": "Distorted scavenger energy gun, one single shot, harsh buzzing snap, gritty",
+      "generation": "qjJTYP4jAqNm5tb4nroS"
+    },
+    "hit.1": {
+      "prompt": "Tiny tight metallic tick, target hit confirmation, very short, dry",
+      "generation": "78Q7Erj7a6eBA37CGcJB"
+    },
+    "hit.2": {
+      "prompt": "Tiny tight metallic tick, target hit confirmation, very short, dry",
+      "generation": "9ayXXHzcsnYALunE2oTW"
+    },
+    "shield_hit.1": {
+      "prompt": "Energy shield taking a hit, electric crackle with a glassy ripple, short",
+      "generation": "FA38LaXCdMT5pHqqbdD0"
+    },
+    "shield_hit.2": {
+      "prompt": "Energy shield taking a hit, electric crackle with a glassy ripple, short",
+      "generation": "liN2g2oJa3YqFa3t1S5J"
+    },
+    "shield_hit.3": {
+      "prompt": "Energy shield taking a hit, electric crackle with a glassy ripple, short",
+      "generation": "ulzyIs3e8HmLK6WjVYlA"
+    },
+    "hull_hit.0": {
+      "prompt": "Heavy round slamming into a metal hull, hard crunch and rattle, heard from inside the ship",
+      "generation": "QpWokEL8pkaQ9Xh7E0ot"
+    },
+    "hull_hit.1": {
+      "prompt": "Heavy round slamming into a metal hull, hard crunch and rattle, heard from inside the ship",
+      "generation": "SUX03P4DkEHEzf4yVXVf"
+    },
+    "hull_hit.2": {
+      "prompt": "Heavy round slamming into a metal hull, hard crunch and rattle, heard from inside the ship",
+      "generation": "qZtazjN47sh0qdvvuySg"
+    },
+    "hull_hit.3": {
+      "prompt": "Heavy round slamming into a metal hull, hard crunch and rattle, heard from inside the ship",
+      "generation": "rJVsaFsOWHna44IhkqcY"
+    },
+    "boom.0": {
+      "prompt": "Large spacecraft exploding, deep bass detonation, tearing metal, falling debris tail",
+      "generation": "Mk2BgO7LEMmSsobWVJVQ"
+    },
+    "boom.1": {
+      "prompt": "Large spacecraft exploding, deep bass detonation, tearing metal, falling debris tail",
+      "generation": "P3T1kCNCgttmhbAaAs9O"
+    },
+    "boom.2": {
+      "prompt": "Large spacecraft exploding, deep bass detonation, tearing metal, falling debris tail",
+      "generation": "eRkVjUpyPDMORGwq7JFZ"
+    },
+    "boom.3": {
+      "prompt": "Large spacecraft exploding, deep bass detonation, tearing metal, falling debris tail",
+      "generation": "kFEpkniscwURtFov5sAF"
+    },
+    "missile.0": {
+      "prompt": "Missile launching from a rack, sharp ignition burst then a roaring whoosh moving away",
+      "generation": "Ct6zKLl8sKbcamRJqZ8X"
+    },
+    "missile.1": {
+      "prompt": "Missile launching from a rack, sharp ignition burst then a roaring whoosh moving away",
+      "generation": "Jzu7DkqIfLsq82Kdpfxw"
+    },
+    "missile.3": {
+      "prompt": "Missile launching from a rack, sharp ignition burst then a roaring whoosh moving away",
+      "generation": "p6NdlH8bIS00bkwiykIK"
+    },
+    "overheat.0": {
+      "prompt": "Weapon overheating and venting steam, sharp hiss with an electric power-down",
+      "generation": "8IQm6GFAxVn67kj4aSoD"
+    },
+    "overheat.1": {
+      "prompt": "Weapon overheating and venting steam, sharp hiss with an electric power-down",
+      "generation": "Kjf5lqyIyllzaILfAUGT"
+    },
+    "crash.1": {
+      "prompt": "Spacecraft slamming into rock, heavy metal crunch and scrape, heard from inside",
+      "generation": "98R6IrO3synESmokxiaf"
+    },
+    "crash.3": {
+      "prompt": "Spacecraft slamming into rock, heavy metal crunch and scrape, heard from inside",
+      "generation": "nJhQBloQNtElIjjRqToa"
+    },
+    "crack.1": {
+      "prompt": "Big rock splitting open, sharp fracture then crystal shards tumbling",
+      "generation": "iNZE6nfKwMDVtQGmxEXd"
+    },
+    "crack.2": {
+      "prompt": "Big rock splitting open, sharp fracture then crystal shards tumbling",
+      "generation": "xFWWJPSZ7oqMK0lDfYSF"
+    },
+    "crack_weak.1": {
+      "prompt": "Small dull rock chip breaking off and crumbling, weak",
+      "generation": "gn3p5Rv5Ww6jo5e4pyat"
+    },
+    "crack_weak.2": {
+      "prompt": "Small dull rock chip breaking off and crumbling, weak",
+      "generation": "lvARDJ8RTqB9yhYxkwU5"
+    },
+    "crack_weak.3": {
+      "prompt": "Small dull rock chip breaking off and crumbling, weak",
+      "generation": "uypI6LRnqSldgMxwP9jy"
+    },
+    "burst.1": {
+      "prompt": "Boulder violently blown apart, tight blast then showering gravel",
+      "generation": "fkV9rWZ89Nu05clYjA2F"
+    },
+    "burst.2": {
+      "prompt": "Boulder violently blown apart, tight blast then showering gravel",
+      "generation": "uzXhiNFFnPYHGcJ9Rdtn"
+    },
+    "burst.3": {
+      "prompt": "Boulder violently blown apart, tight blast then showering gravel",
+      "generation": "zx4kmI6fVeXTmIJ7cI8p"
+    },
+    "pickup.1": {
+      "prompt": "Cargo canister pulled in by a magnetic clamp, short soft whoosh then a solid clunk",
+      "generation": "QEDIeNvnH22dO9NmntI4"
+    },
+    "pickup.3": {
+      "prompt": "Cargo canister pulled in by a magnetic clamp, short soft whoosh then a solid clunk",
+      "generation": "czxkOTu01B074HTIPLQz"
+    },
+    "gear.0": {
+      "prompt": "Spacecraft landing gear moving, hydraulic whine ending with a heavy lock clunk",
+      "generation": "WmLrBLilGbSUlMwuFJ6u"
+    },
+    "gear.2": {
+      "prompt": "Spacecraft landing gear moving, hydraulic whine ending with a heavy lock clunk",
+      "generation": "sOwTdsSKx4TVvBcBP2BQ"
+    },
+    "rampb.2": {
+      "prompt": "Hydraulic motor whirring steadily as a heavy spaceship cargo ramp lowers, then a deep metal thud as it meets the ground",
+      "generation": "EULVWA4aCJhohxjUbxGu"
+    },
+    "door.0": {
+      "prompt": "Sliding bulkhead door opening with a pressurised hiss and a solid stop",
+      "generation": "2nGhGBK6JTdi934kK7jD"
+    },
+    "landb.0": {
+      "prompt": "Loud heavy metal landing strut slamming down on a steel pad, hydraulic suspension compressing with a groan and hiss, one touchdown",
+      "generation": "GKsdB3VaDCwnpm6ZLQ06"
+    },
+    "landb.2": {
+      "prompt": "Loud heavy metal landing strut slamming down on a steel pad, hydraulic suspension compressing with a groan and hiss, one touchdown",
+      "generation": "a9m3TPUGxi6KehkCJy5c"
+    },
+    "landb.3": {
+      "prompt": "Loud heavy metal landing strut slamming down on a steel pad, hydraulic suspension compressing with a groan and hiss, one touchdown",
+      "generation": "kRG1SoEHGC6Hb7djdsHD"
+    },
+    "takeoff.0": {
+      "prompt": "Spacecraft lifting off, thrusters surging from low rumble to a powerful roar",
+      "generation": "8GYm3hW5ayqToAfcf2xb"
+    },
+    "takeoff.1": {
+      "prompt": "Spacecraft lifting off, thrusters surging from low rumble to a powerful roar",
+      "generation": "Ms6nC7JYgO5GroVvO4H5"
+    },
+    "takeoff.2": {
+      "prompt": "Spacecraft lifting off, thrusters surging from low rumble to a powerful roar",
+      "generation": "mjMnmsGR0x6jP4Jd0Rnw"
+    },
+    "spool.0": {
+      "prompt": "Jump drive charging, electrical whine rising steadily to high tension, sub-bass building",
+      "generation": "J7Cn29Yp6eVWDho0PKzj"
+    },
+    "spool.2": {
+      "prompt": "Jump drive charging, electrical whine rising steadily to high tension, sub-bass building",
+      "generation": "UHHQSFItufthBfQPZffc"
+    },
+    "fold.0": {
+      "prompt": "Warp entry, brief suck-in then a massive sub-bass boom with a rushing tail",
+      "generation": "KWIRHVwxSiiydO88KX8b"
+    },
+    "fold.2": {
+      "prompt": "Warp entry, brief suck-in then a massive sub-bass boom with a rushing tail",
+      "generation": "WM7SMpTfI8OeLlbmfZXX"
+    },
+    "fold.3": {
+      "prompt": "Warp entry, brief suck-in then a massive sub-bass boom with a rushing tail",
+      "generation": "i9JS2yXHfzG58aFnUC9R"
+    },
+    "arrive.2": {
+      "prompt": "Ship dropping out of warp, reversed whoosh into a deep thud, energy settling",
+      "generation": "ej7ZdyoAs4zTupBobWFc"
+    },
+    "cruise_on.0": {
+      "prompt": "High-speed drive engaging, quick rising power surge, smooth and heavy",
+      "generation": "GquEGiy7WwVrfq0HwJ3o"
+    },
+    "cruise_on.2": {
+      "prompt": "High-speed drive engaging, quick rising power surge, smooth and heavy",
+      "generation": "kvVvWvEF762C5mKo1jVx"
+    },
+    "cruise_off.0": {
+      "prompt": "High-speed drive shutting off, power winding down to a low hum",
+      "generation": "3ZlvWSQMaa6g4i5OPCix"
+    },
+    "cruise_off.2": {
+      "prompt": "High-speed drive shutting off, power winding down to a low hum",
+      "generation": "7CK1WW2jBasjkuK5rzgU"
+    },
+    "seat.0": {
+      "prompt": "Pilot harness buckling, webbing pulled tight, firm metal click",
+      "generation": "3DoZwe0vtzIamG9zfYDE"
+    },
+    "seat.3": {
+      "prompt": "Pilot harness buckling, webbing pulled tight, firm metal click",
+      "generation": "qHa6mIYiYYOcYxxkF3J8"
+    },
+    "step_metal.0": {
+      "prompt": "One single boot footstep on metal deck plating, slightly hollow, dry",
+      "generation": "DyFyxYMKdjZM5scZJuPs"
+    },
+    "step_metal.1": {
+      "prompt": "One single boot footstep on metal deck plating, slightly hollow, dry",
+      "generation": "KR6a5A1X0behnXdTLhkN"
+    },
+    "step_metal.3": {
+      "prompt": "One single boot footstep on metal deck plating, slightly hollow, dry",
+      "generation": "howWo3FqW3Nrc1JHhPmt"
+    },
+    "step_soft.0": {
+      "prompt": "One single heavy boot footstep in dry gravel and sand, crunchy",
+      "generation": "EPQPJYs0QDj90KMNKKYA"
+    },
+    "step_soft.1": {
+      "prompt": "One single heavy boot footstep in dry gravel and sand, crunchy",
+      "generation": "WSK4zwkgvexScgbzhDD7"
+    },
+    "step_soft.2": {
+      "prompt": "One single heavy boot footstep in dry gravel and sand, crunchy",
+      "generation": "kiy2DfcogF8hI7olIzQD"
+    },
+    "death.1": {
+      "prompt": "Ship destroyed around the pilot, huge explosion collapsing into muffled silence with a dying alarm",
+      "generation": "JWlLby1AtY6W9n7dlU2n"
+    },
+    "locked.0": {
+      "prompt": "Fighter cockpit missile lock tone, fast sharp electronic beeps, urgent, clean",
+      "generation": "9uWFc53Zes0SPgFEcFfb"
+    },
+    "alert.2": {
+      "prompt": "Cockpit danger alarm, two-tone gritty buzzer, urgent, short",
+      "generation": "M76A4JWG3yBLEimV6ta9"
+    },
+    "warn.3": {
+      "prompt": "Soft cockpit caution chime, two low muted electronic tones, calm",
+      "generation": "zVWKaoIcoBcT93X7d4iW"
+    },
+    "notice.0": {
+      "prompt": "Single soft electronic notification blip, short muted analog synth pluck, dry",
+      "generation": "Bf9ntyNsFiZaeHIYqBXj"
+    },
+    "clickb.1": {
+      "prompt": "Mechanical keyboard key pressed once, crisp loud clack, close microphone",
+      "generation": "3oEtoFZphLtZLwKhYWHM"
+    },
+    "ui_hover.0": {
+      "prompt": "Tiny closed hi-hat tick, extremely short and quiet, dry",
+      "generation": "Q1i3CijlX3fWPvtUeiIq"
+    },
+    "open.0": {
+      "prompt": "Holographic panel opening, short soft rising synth swish with a light click, dry",
+      "generation": "X3jlRLh6ME3uTD4N2mtJ"
+    },
+    "close.2": {
+      "prompt": "Holographic panel closing, short soft falling synth swish, dry",
+      "generation": "cGQm21vyhhakhJcuNG6D"
+    },
+    "confirm.1": {
+      "prompt": "Interface confirmation, two quick rising analog synth notes, tight and dry",
+      "generation": "XIfYidvgz00ZMWoAy8tq"
+    },
+    "deny.2": {
+      "prompt": "Interface denied, two low blunt analog synth buzzes, tight and dry",
+      "generation": "JbOSlBewhxHXGmcdk3xv"
+    },
+    "trade.1": {
+      "prompt": "Digital payment received, crisp ticking counter ending in a clean ping, short",
+      "generation": "IIVBQBXJSo1zgeg1UmQW"
+    },
+    "rewardb.1": {
+      "prompt": "Bright video game success jingle, three rising synth bell notes in a major key, crisp metallic sparkle tail, clean, no bass",
+      "generation": "PpoVRn83XLj5VWR4gUaF"
+    },
+    "incoming.3": {
+      "prompt": "Radar warning, incoming missile, rapid high electronic pulses accelerating, tense",
+      "generation": "h0FewSJKwf2Yfif7aj4G"
+    },
+    "engine_mintaka.0": {
+      "prompt": "Small fighter spacecraft engine idling, heard from the cockpit, tight turbine hum with low electrical growl, steady, no melody",
+      "generation": "H3dLnVeK27lcYmRmsRzo"
+    },
+    "engine_alnitak.0": {
+      "prompt": "Heavy gunship reactor idling, heard from the cockpit, deep throbbing sub-bass drone with rough mechanical rattle, steady",
+      "generation": "LB3YqxUOvK2N2Msa0uu4"
+    },
+    "engine_alnilam.0": {
+      "prompt": "Huge industrial hauler engine room, slow heavy rumble, low groaning metal, big machinery turning over, steady",
+      "generation": "boUQxY0sr2coVXU1NLfq"
+    },
+    "thrust.0": {
+      "prompt": "Rocket engine at full thrust heard from inside the hull, dense low roar, constant intensity",
+      "generation": "6lkWgwfj60Guy5YHo3uI"
+    },
+    "boostb.1": {
+      "prompt": "Steady jet afterburner roar, constant intensity, heavy low rumble, crackling exhaust, continuous drone, no swell, no pass-by",
+      "generation": "aKs01p9eYxsaDk334suu"
+    },
+    "hoverb.2": {
+      "prompt": "Steady vertical thruster exhaust, constant low mechanical hum with even gas hiss, continuous room-tone drone, no swelling, no movement",
+      "generation": "UkC9Z1UcptvbtiAPKcoc"
+    },
+    "cruise.1": {
+      "prompt": "Exotic warp drive running, smooth resonant drone with slow shimmering phasing, constant",
+      "generation": "hyhirBeDM3Vq67FJjqcB"
+    },
+    "fold_loop.0": {
+      "prompt": "Rushing hyperspace tunnel heard from inside a ship, turbulent roar with shuddering hull and deep sub-bass, intense, constant",
+      "generation": "3yfP6tBUypd2lFcfEind"
+    },
+    "laserb.1": {
+      "prompt": "Constant electric plasma cutting beam, deep buzzing hum with even sizzle, steady continuous energy drone",
+      "generation": "A42x7oNNmeUjPQ8SrVIR"
+    },
+    "charge.1": {
+      "prompt": "Crystal resonating under stress, steady glassy hum on one pitch with gritty tension, constant",
+      "generation": "LL9AnnXrg0QwXA0NPYnm"
+    },
+    "wind.1": {
+      "prompt": "Wind over an open desert plain, low and gusty, natural, no birds or insects",
+      "generation": "h9dIDU6s1KMfBrcXHJYC"
+    },
+    "entryb.1": {
+      "prompt": "Constant atmospheric re-entry plasma roar heard from inside a spacecraft, steady muffled hull vibration, even volume, no impacts, no gusts",
+      "generation": "TNzEjamXayEMxaKd13ea"
+    },
+    "cabin.0": {
+      "prompt": "Quiet spacecraft cabin room tone, soft air ventilation, faint electronics hum, occasional small relay tick",
+      "generation": "Htk6xnc7RWYehg6yRML3"
+    },
+    "hangar.0": {
+      "prompt": "Large space station hangar ambience, distant machinery and metal clanks, ventilation, big reverberant hall, no voices",
+      "generation": "eLbxLOFDwoDYsJf5QCZl"
+    },
+    "jetpack.1": {
+      "prompt": "Small jetpack thruster burning, close, hissing compressed gas with a soft roar, constant",
+      "generation": "bVlvZa82ki4seb3TF3UZ"
+    },
+    "voice.0": {
+      "prompt": "[calm, flat, precise, like a ship's computer] Welcome aboard. [long pause] Landing gear down. [long pause] Landing gear up. [long pause] Touchdown. [long pause] Shields down. [long pause] Hull critica",
+      "generation": "Ctmw9bBjXNpg53GriyWk"
+    },
+    "gun_heavyb.3": {
+      "prompt": "Tank cannon blast layered with an electric discharge, deep sub punch, metallic recoil clank, one short shot, realistic",
+      "generation": "qDkxhvztg0IGyVrNgZCO"
+    },
+    "gun_light.2": {
+      "prompt": "Light sci-fi repeater cannon, one single shot, sharp crack with a punchy low thump, dry",
+      "generation": "P6jwHDzcX7uG8MuxyahK"
+    }
+  }
+}

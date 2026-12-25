@@ -82,7 +82,7 @@ export function foldArrival(
   if (nav.kind === 'settlement') {
     const up = nav.at.clone().sub(body.position).normalize();
     const side = new V3(0, 1, 0).cross(up).normalize();
-    const high = Math.max(38000, (body.atmosphere?.height ?? 0) * 0.55);
+    const high = Math.max(16000, (body.atmosphere?.height ?? 0) * 0.65);
     return {
       at: nav.at
         .clone()

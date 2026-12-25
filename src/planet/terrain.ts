@@ -29,6 +29,8 @@ export class Terrain {
   private readonly oz: number;
   private readonly sites: { x: number; y: number; z: number; h: number; r: number }[];
   readonly hasSea: boolean;
+  /** Radius of the same world with full-size landforms, which the noise works in. */
+  private readonly broad: number;
 
   constructor(params: TerrainParams, map: Heightmap | null = null) {
     this.p = params;
@@ -45,6 +47,7 @@ export class Terrain {
       r: t.radius,
     }));
     this.hasSea = params.seaLevel !== undefined;
+    this.broad = params.radius / params.squash;
   }
 
   /** Metres relative to sea level for a unit direction. `spacing` is the mesh resolution in metres. */
@@ -64,9 +67,15 @@ export class Terrain {
   }
 
   raw(x: number, y: number, z: number, spacing = 0.5): number {
+    const k = this.p.squash;
+    return this.full(x, y, z, spacing / k) * k;
+  }
+
+  /** Height with landforms at their real size. */
+  private full(x: number, y: number, z: number, spacing: number): number {
     const p = this.p;
     if (p.relief === 0) return 0;
-    const R = p.radius;
+    const R = this.broad;
     const cutoff = R / (2 * spacing);
     const nx = x + this.ox;
     const ny = y + this.oy;
@@ -76,7 +85,7 @@ export class Terrain {
     let land = 1;
 
     if (this.map) {
-      this.map.sample(x, y, z, DEM, R);
+      this.map.sample(x, y, z, DEM, p.trueRadius);
       h = DEM.height;
       rough = saturate(DEM.slope * 17 + 0.06);
       if (this.hasSea) land = smoothstep(-40, 260, h);
@@ -166,8 +175,9 @@ export class Terrain {
       this.gasBands(x, y, z, out);
       return;
     }
+    h /= p.squash;
     const broad = fbm(nx, ny, nz, 7, 5);
-    const patch = fbm(nx, ny, nz, p.radius / 26000, 4);
+    const patch = fbm(nx, ny, nz, this.broad / 26000, 4);
     const elevation = saturate(h / (p.relief * 0.42) + 0.24 + patch * 0.12);
     const lat = Math.abs(y);
 
