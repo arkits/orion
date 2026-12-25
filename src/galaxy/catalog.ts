@@ -204,17 +204,22 @@ export class Catalog {
   search(query: string, limit = 12): StarRef[] {
     const q = query.trim().toLowerCase();
     if (!q) return [];
+    const formal = catalogName(q);
     const hits: { star: StarRef; score: number }[] = [];
     for (const s of [SOL, SGR_A])
       if (s.name.toLowerCase().includes(q))
         hits.push({ star: s, score: s.name.toLowerCase() === q ? -2 : -1 });
     for (const [index, name] of Object.entries(this.names)) {
       const n = name.toLowerCase();
-      const at = n.indexOf(q);
+      let at = n.indexOf(q);
+      if (at < 0) at = n.indexOf(formal);
       if (at < 0) continue;
       const i = Number(index);
       const dist = Math.hypot(this.x[i]!, this.y[i]!, this.z[i]!);
-      hits.push({ star: this.real(i), score: (n === q ? 0 : at === 0 ? 1 : 2) + dist / 1e5 });
+      hits.push({
+        star: this.real(i),
+        score: (n === q || n === formal ? 0 : at === 0 ? 1 : 2) + dist / 1e5,
+      });
     }
     return hits
       .sort((a, b) => a.score - b.score)
@@ -225,6 +230,38 @@ export class Catalog {
   planetsOf(star: StarRef): ExoplanetRow[] {
     return star.id.startsWith('r:') ? (this.planets[star.id.slice(2)] ?? []) : [];
   }
+}
+
+const GREEK =
+  'alpha:alp beta:bet gamma:gam delta:del epsilon:eps zeta:zet eta:eta theta:the iota:iot kappa:kap lambda:lam mu:mu nu:nu xi:xi omicron:omi pi:pi rho:rho sigma:sig tau:tau upsilon:ups phi:phi chi:chi psi:psi omega:ome';
+/** Genitives people type, to the abbreviations the catalogue uses. */
+const CONSTELLATIONS =
+  'andromedae:and aquarii:aqr aquilae:aql arae:ara arietis:ari aurigae:aur bootis:boo cancri:cnc capricorni:cap carinae:car cassiopeiae:cas centauri:cen cephei:cep ceti:cet columbae:col crucis:cru cygni:cyg delphini:del doradus:dor draconis:dra eridani:eri fornacis:for geminorum:gem gruis:gru herculis:her hydrae:hya hydri:hyi indi:ind leonis:leo leporis:lep librae:lib lupi:lup lyrae:lyr ophiuchi:oph orionis:ori pavonis:pav pegasi:peg persei:per phoenicis:phe pictoris:pic piscium:psc puppis:pup sagittarii:sgr scorpii:sco sculptoris:scl serpentis:ser tauri:tau trianguli:tri tucanae:tuc velorum:vel virginis:vir volantis:vol';
+const WORDS = new Map(
+  `${GREEK} ${CONSTELLATIONS}`.split(' ').map((w) => w.split(':') as [string, string]),
+);
+/** Stars the catalogue lists only under their proper names. */
+const ALIASES: Record<string, string> = {
+  'eps eri': 'ran',
+  'alp cen': 'rigil kentaurus',
+  'alpha cen': 'rigil kentaurus',
+  '55 cnc': 'copernicus',
+  '51 peg': 'helvetios',
+  '47 uma': 'chalawan',
+  '47 ursae majoris': 'chalawan',
+  'ups and': 'titawin',
+  'mu ara': 'cervantes',
+  '40 eri': 'keid',
+};
+
+/** "Tau Ceti" as the catalogue spells it: "tau cet". */
+function catalogName(typed: string): string {
+  const gliese = /^(?:gliese|gj)\s*(\d+.*)$/.exec(typed);
+  if (gliese) return `gl ${gliese[1]}`;
+  const words = typed.split(/\s+/);
+  const known = words.length > 1 && WORDS.has(words[words.length - 1]!);
+  const q = known ? words.map((w) => WORDS.get(w) ?? w).join(' ') : typed;
+  return ALIASES[q] ?? q;
 }
 
 export function starDistance(a: readonly number[], b: readonly number[]): number {

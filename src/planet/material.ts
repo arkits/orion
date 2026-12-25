@@ -190,10 +190,15 @@ void main() {
     vec3 bed = albedo * 0.5;
     float murk = 1.0 - exp(-max(0.0, seaDepth) * 0.075);
     #ifdef LAVA
-    float crust = texture2D(tRock, (abs(up.y) > 0.7 ? vDetail.xz : vDetail.xy + vDetail.zz) / 256.0 + uClock * 0.0006).b;
-    float veins = smoothstep(0.5, 0.24, crust);
+    vec3 lw = pow(abs(up), vec3(4.0));
+    lw /= lw.x + lw.y + lw.z;
+    vec3 flow = vDetail + uClock * vec3(0.16, 0.11, -0.13);
+    float crust = ground(tRock, flow, lw, 256.0, up).w * 0.62 + ground(tRock, flow, lw, 61.0, up).w * 0.38;
+    // The veins shrink below a pixel far out; settle on their average glow.
+    crust = mix(crust, 0.52, smoothstep(3000.0, 16000.0, dist));
+    float veins = smoothstep(0.57, 0.38, crust);
     float broad = 1.0 - smoothstep(20000.0, 400000.0, dist);
-    vec3 hot = uWater * mix(0.35, veins * 1.5 + 0.03, broad);
+    vec3 hot = uWater * mix(0.35, veins * 1.7 + 0.05, broad);
     glow = hot * 9.0 * wet * uGlow;
     albedo = mix(albedo, vec3(0.02), wet);
     #else

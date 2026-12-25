@@ -15,6 +15,18 @@ const sol = catalog.byId(SOL_ID)!;
 const find = (name: string) => catalog.search(name, 1)[0]!;
 
 describe('catalogue', () => {
+  it('finds stars by the names people use', () => {
+    const typed = {
+      'Tau Ceti': 'Tau Cet',
+      'epsilon eridani': 'Ran',
+      'Alpha Centauri': 'Rigil Kentaurus',
+      'Proxima Centauri': 'Proxima Centauri',
+      'Gliese 581': 'Gl 581',
+      sirius: 'Sirius',
+    };
+    for (const [q, name] of Object.entries(typed)) expect(find(q)?.name, q).toBe(name);
+  });
+
   it('puts famous stars at their measured distances', () => {
     expect(starDistance(find('Sirius').pos, SUN)).toBeCloseTo(8.6, 0);
     expect(starDistance(find('Vega').pos, SUN)).toBeCloseTo(25, 0);

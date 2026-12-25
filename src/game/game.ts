@@ -428,6 +428,7 @@ export class Game {
     await this.settleWorld(2600);
     this.pipeline.resetExposure();
     await this.fadeTo(0, 1.4);
+    if (fresh) this.audio.say('welcome');
     this.audio.music('calm');
   }
 

@@ -176,6 +176,16 @@ interface Globe {
   orbit: Line<BufferGeometry, ShaderMaterial> | null;
 }
 
+/**
+ * Drawn size of a globe `d` away. Real proportions leave worlds smaller than a pixel in
+ * any view with an orbit in it, so each keeps a least apparent size, larger for giants.
+ */
+function shownRadius(real: number, radius: number, d: number, body: Body | null): number {
+  const least = !body ? 0.017 : body.parent ? 0.0045 : 0.0085;
+  const typical = !body ? 7e8 : body.parent ? 2.5e5 : 6e5;
+  return Math.max(real, least * d * clamp((radius / typical) ** 0.3, 0.7, 2));
+}
+
 /** The 3D star map: the whole galaxy at one end, moons and settlements at the other. */
 export class StarMap {
   mode: MapMode = 'system';
@@ -230,7 +240,7 @@ export class StarMap {
 
     const home = this.navs.find((n) => n.key === this.hostKey());
     this.goal.focus.copy(home?.at ?? new Vector3());
-    this.goal.zoom = home ? Math.max(home.radius * 90, 1.2e8) : GAME_AU * 4;
+    this.goal.zoom = home ? this.familySize(home) : GAME_AU * 4;
     if (game.destination) {
       this.mode = 'galaxy';
       this.star = game.destination;
@@ -240,6 +250,15 @@ export class StarMap {
     this.view.focus.copy(this.goal.focus);
     this.view.zoom = this.goal.zoom * 3;
     this.view.pitch = 0.9;
+  }
+
+  /** A view wide enough for everything that circles a planet. */
+  private familySize(home: NavPoint): number {
+    let far = home.radius * 5;
+    for (const b of this.system.bodies)
+      if (b.parent && b.parent.id === home.key)
+        far = Math.max(far, b.position.distanceTo(home.at) + b.radius);
+    return far * 2.6;
   }
 
   /** The body the ship is at, or the inner system when it is nowhere in particular. */
@@ -742,10 +761,14 @@ export class StarMap {
     const eye = this.camera.position;
     for (const g of this.globes) {
       g.mesh.position.copy(g.at).sub(focus).multiplyScalar(s);
-      g.mesh.scale.setScalar(g.radius * s);
+      const d = g.mesh.position.distanceTo(eye);
+      const size = shownRadius(g.radius * s, g.radius, d, g.body);
+      g.mesh.scale.setScalar(size);
       const u = g.mesh.material.uniforms;
       if (g.body) (u.uSun!.value as Vector3).copy(sun).sub(g.at).normalize();
-      g.mesh.visible = (g.radius * s) / g.mesh.position.distanceTo(eye) > 0.0002;
+      const parent = g.body?.parent;
+      // A moon shows once it is clear of its planet.
+      g.mesh.visible = !parent || (g.at.distanceTo(parent.position) * s) / d > 0.024;
       if (g.ring) {
         g.ring.position.copy(g.mesh.position);
         g.ring.scale.copy(g.mesh.scale);
@@ -842,10 +865,15 @@ export class StarMap {
         ? best.star.id === this.game.system.star.id
           ? 'You are here'
           : `${starDistance(best.star.pos, this.game.system.star.pos).toFixed(1)} ly`
-        : best.nav!.kind;
+        : this.reach(best.nav!);
       this.label(best.x + Math.max(16, best.r + 12), best.y, name, note, C.bone, true);
     }
     c.globalAlpha = 1;
+  }
+
+  private reach(nav: NavPoint): string {
+    const d = this.distance(nav);
+    return d === null ? '' : formatDistance(d);
   }
 
   private boxes: [number, number, number, number][] = [];
@@ -1032,7 +1060,10 @@ export class StarMap {
       }) as { n: NavPoint; q: { x: number; y: number; d: number } }[];
 
     for (const { n, q } of items) {
-      const r = ((n.radius / zoom) * f) / q.d;
+      const real = n.radius / zoom;
+      const body = n.kind === 'body' ? n.body : null;
+      const big = n.kind === 'body' || n.kind === 'star';
+      const r = ((big ? shownRadius(real, n.radius, q.d, body) : real) * f) / q.d;
       const parent = n.kind === 'body' ? n.body!.parent : n.body;
       if (parent && n !== this.nav) {
         // Things around a planet stay out of the way until there is room for them.
@@ -1117,9 +1148,14 @@ export class StarMap {
         c.setLineDash([]);
       }
       if (s) {
+        // Docked or in low orbit the arrow would hide the world, so it hangs above and points down.
+        const on = this.markers.find(
+          (m) => m.nav?.kind === 'body' && Math.hypot(m.x - s.x, m.y - s.y) < m.r + 9,
+        );
         c.fillStyle = C.acid;
         c.save();
-        c.translate(s.x, s.y);
+        c.translate(on ? on.x : s.x, on ? on.y - on.r - 13 : s.y);
+        if (on) c.rotate(Math.PI);
         c.beginPath();
         c.moveTo(0, -9);
         c.lineTo(6, 6);
@@ -1128,7 +1164,8 @@ export class StarMap {
         c.closePath();
         c.fill();
         c.restore();
-        this.label(s.x - 26, s.y + 20, 'You', '', C.acid, false, 13);
+        if (on) this.label(on.x - 13, on.y - on.r - 26, 'You', '', C.acid, false, 13);
+        else this.label(s.x - 26, s.y + 20, 'You', '', C.acid, false, 13);
       }
     }
     mono(c, 11);
