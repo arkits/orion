@@ -1029,7 +1029,14 @@ export class Game {
     if (g && g.altitude < 12000) {
       const town = this.places.settlementNear(c.pos, 9000);
       const to = town ? town.origin.clone().addScaledVector(g.up, 1.2) : null;
-      this.autoland = Autoland.surface(c, g.up, g.altitude, clear, to);
+      this.autoland = Autoland.surface(
+        c,
+        g.up,
+        g.altitude,
+        clear,
+        to,
+        (p) => this.places.ground(p)?.altitude ?? Infinity,
+      );
       this.notice(town ? `Landing at ${town.settlement.name}` : 'Landing here', 'info');
       this.audio.play('confirm', 0.8);
       return;

@@ -94,6 +94,8 @@ export class Autoland {
   constructor(
     readonly points: { at: Vector3; face: Quaternion | null; speed: number }[],
     craft: Craft,
+    /** Which way is up, over ground. Keeps the wings level. */
+    private readonly up: Vector3 | null = null,
   ) {
     this.speed = Math.max(20, Math.min(400, craft.vel.length()));
   }
@@ -131,14 +133,27 @@ export class Autoland {
     altitude: number,
     clearance: number,
     to: Vector3 | null,
+    /** Height of a point over the ground below it. */
+    over: (p: Vector3) => number = () => Infinity,
   ) {
     const points: { at: Vector3; face: Quaternion | null; speed: number }[] = [];
     const flat = craft.forward.addScaledVector(up, -craft.forward.dot(up));
     if (flat.lengthSq() < 0.01) flat.copy(craft.up).addScaledVector(up, -craft.up.dot(up));
     const face = lookAlong(flat.normalize(), up);
     if (to) {
+      const above = to.clone().addScaledVector(up, 90);
+      // Look along the way and fly higher by as much as the worst ridge asks for.
+      let raise = 0;
+      for (let i = 0; i < 48; i++)
+        raise = Math.max(raise, 110 - over(craft.pos.clone().lerp(above, i / 50)));
+      if (raise > 110 - Math.min(110, altitude) + 1) {
+        points.push(
+          { at: craft.pos.clone().addScaledVector(up, raise), face: null, speed: 160 },
+          { at: above.clone().addScaledVector(up, raise), face: null, speed: 260 },
+        );
+      }
       points.push(
-        { at: to.clone().addScaledVector(up, 90), face: null, speed: 260 },
+        { at: above, face: null, speed: points.length ? 120 : 260 },
         { at: to.clone().addScaledVector(up, clearance), face, speed: 24 },
       );
     } else
@@ -147,7 +162,25 @@ export class Autoland {
         face,
         speed: clamp(altitude / 6, 12, 160),
       });
-    return new Autoland(points, craft);
+    return new Autoland(points, craft, up);
+  }
+
+  private heading(craft: Craft): Quaternion {
+    const way = craft.vel.clone().normalize();
+    const { up } = this;
+    if (!up) return lookAlong(way, craft.up);
+    // Going nearly straight up or down, keep the nose toward the next point and rise level.
+    const steep = way.dot(up);
+    if (Math.abs(steep) > 0.6) {
+      way.copy(this.points[this.points.length - 1]!.at).sub(craft.pos);
+      way.addScaledVector(up, -way.dot(up));
+      if (way.length() < 60) way.copy(craft.forward).addScaledVector(up, -craft.forward.dot(up));
+      way
+        .normalize()
+        .addScaledVector(up, clamp(steep, -0.3, 0.3))
+        .normalize();
+    }
+    return lookAlong(way, up);
   }
 
   /** Flies the craft; true once the last point is reached. */
@@ -164,7 +197,7 @@ export class Autoland {
     const v = dir.multiplyScalar(this.speed);
     craft.vel.lerp(v, damp(last ? 5 : 2.6, dt));
     craft.pos.addScaledVector(craft.vel, dt);
-    const face = p.face && d < 420 ? p.face : lookAlong(craft.vel.clone().normalize(), craft.up);
+    const face = p.face && d < 420 ? p.face : this.heading(craft);
     craft.rot.slerp(face, damp(1.5, dt));
     craft.rate.set(0, 0, 0);
     craft.thrust += (saturate(this.speed / 260) * 0.6 - craft.thrust) * damp(3, dt);

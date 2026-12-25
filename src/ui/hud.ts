@@ -148,7 +148,14 @@ export class Hud {
     const m = 70 * this.u;
     const cx = this.w / 2;
     const cy = this.h / 2;
-    if (q.z > 0 && q.x > m && q.x < this.w - m && q.y > m && q.y < this.h - m) return false;
+    // The speed readout owns the bottom middle.
+    const low = this.h - 145 * this.u;
+    const covered = () => Math.abs(q.x - cx) < 270 * this.u && q.y > low;
+    if (q.z > 0 && q.x > m && q.x < this.w - m && q.y > m && q.y < this.h - m) {
+      if (!covered()) return false;
+      q.y = low;
+      return true;
+    }
     let dx = q.x - cx;
     let dy = q.y - cy;
     // `project` divides by |z|, so directions behind are already the right way round.
@@ -158,6 +165,7 @@ export class Hud {
     dy *= k;
     q.x = cx + dx;
     q.y = cy + dy;
+    if (covered()) q.y = low;
     return true;
   }
 

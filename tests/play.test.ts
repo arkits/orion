@@ -160,6 +160,26 @@ describe('travel', () => {
     expect(craft.pos.distanceTo(pad.clone().setY(3))).toBeLessThan(0.5);
     expect(craft.vel.length()).toBeLessThan(6);
   });
+
+  it('flies over a ridge between it and the pad', () => {
+    const craft = craftAt(new Vector3(0, 250, 4000));
+    const up = new Vector3(0, 1, 0);
+    const ridge = (p: Vector3) => 700 * Math.exp(-(((p.z - 2000) / 500) ** 2));
+    const pad = new Vector3(0, 0, 0);
+    const over = (p: Vector3) => p.y - ridge(p);
+    const auto = Autoland.surface(craft, up, 250, 3, pad, over);
+    let time = 0;
+    let lowest = Infinity;
+    while (!auto.step(craft, 1 / 60) && time < 120) {
+      time += 1 / 60;
+      if (craft.pos.z > 200) {
+        lowest = Math.min(lowest, over(craft.pos));
+        expect(craft.up.dot(up)).toBeGreaterThan(0.7);
+      }
+    }
+    expect(lowest).toBeGreaterThan(60);
+    expect(craft.pos.distanceTo(new Vector3(0, 3, 0))).toBeLessThan(0.5);
+  });
 });
 
 describe('ship floors', () => {
