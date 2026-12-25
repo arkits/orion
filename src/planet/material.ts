@@ -1,0 +1,362 @@
+import {
+  RepeatWrapping,
+  ShaderMaterial,
+  Texture,
+  UniformsLib,
+  UniformsUtils,
+  Vector3,
+  Matrix3,
+  type IUniform,
+} from 'three';
+import type { Body } from '../galaxy/types.ts';
+import {
+  AIR_GLSL,
+  AIR_LOOKUP_GLSL,
+  AIR_UNIFORMS,
+  CLOUD_COVER_GLSL,
+  CLOUD_UNIFORMS,
+} from '../render/shaders/atmosphere.ts';
+
+/** Ground detail repeats inside this many metres, so offsets stay small and exact. */
+export const DETAIL_PERIOD = 2048;
+
+const VERT = /* glsl */ `
+#include <common>
+#include <shadowmap_pars_vertex>
+#include <logdepthbuf_pars_vertex>
+attribute vec4 aNormal;
+attribute vec4 aColor;
+attribute vec4 aCover;
+attribute vec2 aExtra;
+uniform vec3 uCenter;
+uniform vec3 uDetailOffset;
+uniform float uMorph;
+varying vec3 vNormalB;
+varying vec3 vUp;
+varying vec3 vDetail;
+varying vec3 vColor;
+varying vec4 vCover;
+varying float vHeight;
+varying vec3 vView;
+void main() {
+  vec3 up = normalize(uCenter + position);
+  vec3 transformed = position + up * aExtra.y * uMorph;
+  vUp = up;
+  vNormalB = aNormal.xyz;
+  vDetail = transformed + uDetailOffset;
+  vColor = aColor.rgb * aColor.rgb;
+  vCover = aCover;
+  vHeight = aExtra.x;
+  vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+  vView = -mvPosition.xyz;
+  gl_Position = projectionMatrix * mvPosition;
+  vec3 transformedNormal = normalMatrix * aNormal.xyz;
+  vec4 worldPosition = modelMatrix * vec4(transformed, 1.0);
+  #include <logdepthbuf_vertex>
+  #include <shadowmap_vertex>
+}`;
+
+const FRAG = /* glsl */ `
+#define PHYSICALLY_CORRECT_LIGHTS
+#include <common>
+#include <packing>
+#include <bsdfs>
+#include <lights_pars_begin>
+#include <shadowmap_pars_fragment>
+#include <logdepthbuf_pars_fragment>
+#ifdef HAS_AIR
+${AIR_UNIFORMS.replace(/;/g, ';\n')}
+${AIR_GLSL.replace('const float PI = 3.14159265359;', '')}
+${AIR_LOOKUP_GLSL}
+#endif
+#ifdef HAS_CLOUDS
+${CLOUD_UNIFORMS}
+${CLOUD_COVER_GLSL}
+#endif
+uniform sampler2D tRock;
+uniform sampler2D tSoil;
+#ifdef HAS_COLORMAP
+uniform sampler2D tColorMap;
+#endif
+#ifdef HAS_NIGHTMAP
+uniform sampler2D tNightMap;
+#endif
+uniform vec3 uSunDirBody;
+uniform vec3 uSunLight;
+uniform vec3 uFill;
+uniform vec3 uWater;
+uniform vec3 uRockTint;
+uniform float uClock;
+uniform float uGlow;
+uniform mat3 uBodyToView;
+varying vec3 vNormalB;
+varying vec3 vUp;
+varying vec3 vDetail;
+varying vec3 vColor;
+varying vec4 vCover;
+varying float vHeight;
+varying vec3 vView;
+
+// Triplanar normal (xyz) and height (w) from one of the ground textures.
+vec4 ground(sampler2D tex, vec3 p, vec3 w, float scale, vec3 n) {
+  vec4 a = texture2D(tex, p.zy / scale);
+  vec4 b = texture2D(tex, p.xz / scale);
+  vec4 c = texture2D(tex, p.xy / scale);
+  vec2 ta = a.rg * 2.0 - 1.0;
+  vec2 tb = b.rg * 2.0 - 1.0;
+  vec2 tc = c.rg * 2.0 - 1.0;
+  vec3 bump = vec3(0.0, ta.y, ta.x) * w.x + vec3(tb.x, 0.0, tb.y) * w.y + vec3(tc.x, tc.y, 0.0) * w.z;
+  return vec4(bump, a.b * w.x + b.b * w.y + c.b * w.z);
+}
+
+float ggx(float nh, float a) { float d = nh * nh * (a * a - 1.0) + 1.0; return a * a / (PI * d * d); }
+float smith(float nl, float nv, float a) {
+  return 0.5 / max(1e-4, nl * sqrt(nv * nv * (1.0 - a * a) + a * a) + nv * sqrt(nl * nl * (1.0 - a * a) + a * a));
+}
+
+void main() {
+  #include <logdepthbuf_fragment>
+  vec3 up = normalize(vUp);
+  vec3 n = normalize(vNormalB);
+  float dist = length(vView);
+  vec3 view = vView / dist;
+  vec3 albedo = vColor;
+  float rock = vCover.x;
+  float snow = vCover.y;
+  float plants = vCover.z;
+  float sand = vCover.w;
+  float rough = 0.95;
+  float f0 = 0.035;
+  vec3 glow = vec3(0.0);
+  float sunUp = dot(up, uSunDirBody);
+
+  #ifdef HAS_COLORMAP
+  {
+    // Sample with a seam-free derivative across the date line.
+    float lon = atan(-up.z, up.x) / 6.2831853;
+    vec2 uv = vec2(lon + 0.5, 0.5 + asin(clamp(up.y, -1.0, 1.0)) / 3.14159265);
+    float lod = log2(max(1e-6, length(vec2(length(dFdx(up)), length(dFdy(up))))) * 4096.0 / 6.2831853);
+    vec3 photo = textureLod(tColorMap, uv, max(0.0, lod)).rgb;
+    #ifdef GAS
+    albedo = photo;
+    #else
+    // Close up, keep the photo's hue but let the local ground cover decide the pattern.
+    float near = 1.0 - smoothstep(30000.0, 600000.0, dist);
+    float lum = dot(photo, vec3(0.3, 0.59, 0.11));
+    float own = dot(vColor, vec3(0.3, 0.59, 0.11));
+    vec3 tinted = photo * mix(1.0, clamp(own / max(lum, 0.01), 0.45, 1.9), 0.55);
+    albedo = mix(photo, tinted, near);
+    albedo = mix(albedo, uRockTint * (0.6 + 0.8 * lum / max(0.05, own)), rock * near * 0.45);
+    #endif
+  }
+  #endif
+
+  #ifndef GAS
+  float detailFade = 1.0 - smoothstep(9000.0, 60000.0, dist);
+  if (detailFade > 0.0) {
+    vec3 w = pow(abs(n), vec3(5.0));
+    w /= w.x + w.y + w.z;
+    float mid = 1.0 - smoothstep(300.0, 2400.0, dist);
+    float close = 1.0 - smoothstep(20.0, 110.0, dist);
+    vec4 r1 = ground(tRock, vDetail, w, 512.0, n);
+    vec4 r2 = ground(tRock, vDetail, w, 32.0, n);
+    vec4 s1 = ground(tSoil, vDetail, w, 64.0, n);
+    vec4 s2 = ground(tSoil, vDetail, w, 4.0, n);
+    float height = mix(s1.w * 0.5 + s2.w * 0.5, r1.w * 0.5 + r2.w * 0.5, 0.5);
+    // Rock breaks through where the noise stands proud.
+    float stone = smoothstep(0.32, 0.62, rock + (r1.w - 0.5) * 0.75 * detailFade);
+    vec3 bump = mix(s1.xyz * 0.35 + s2.xyz * 0.55 * mid, r1.xyz * 0.95 + r2.xyz * 0.9 * mid, stone);
+    if (close > 0.0) bump += mix(ground(tSoil, vDetail, w, 1.0, n).xyz * 0.55, ground(tRock, vDetail, w, 4.0, n).xyz * 0.8, stone) * close;
+    bump *= 1.0 - snow * 0.72;
+    n = normalize(n + bump * 0.85 * detailFade);
+    float cavity = mix(1.0, 0.6 + 0.8 * height, detailFade * (1.0 - snow * 0.6));
+    #ifndef HAS_COLORMAP
+    albedo = mix(albedo, uRockTint * (0.8 + r1.w * 0.5), (stone - rock) * 0.6 * detailFade);
+    #endif
+    albedo *= cavity;
+    albedo = mix(albedo, albedo * vec3(0.82, 1.12, 0.72), plants * (s1.w - 0.35) * mid);
+  }
+  rough = mix(rough, 0.55, snow);
+  #endif
+
+  float seaDepth = 0.0;
+  #ifdef HAS_WATER
+  seaDepth = -vHeight;
+  float wet = smoothstep(0.0, 0.6, seaDepth + 0.3);
+  if (seaDepth > -0.3) {
+    vec3 bed = albedo * 0.5;
+    float murk = 1.0 - exp(-max(0.0, seaDepth) * 0.075);
+    #ifdef LAVA
+    float crust = texture2D(tRock, (abs(up.y) > 0.7 ? vDetail.xz : vDetail.xy + vDetail.zz) / 256.0 + uClock * 0.0006).b;
+    float veins = smoothstep(0.5, 0.24, crust);
+    float broad = 1.0 - smoothstep(20000.0, 400000.0, dist);
+    vec3 hot = uWater * mix(0.35, veins * 1.5 + 0.03, broad);
+    glow = hot * 9.0 * wet * uGlow;
+    albedo = mix(albedo, vec3(0.02), wet);
+    #else
+    #ifdef HAS_COLORMAP
+    vec3 deep = mix(uWater, albedo * 0.32, 0.6);
+    #else
+    vec3 deep = uWater;
+    #endif
+    vec3 sea = mix(bed, deep, murk);
+    // Shallow shelves glow turquoise.
+    sea += vec3(0.0, 0.05, 0.045) * exp(-max(0.0, seaDepth) * 0.035) * murk;
+    albedo = mix(albedo, sea, wet);
+    vec3 wave = vec3(0.0);
+    float a = 1.0 - smoothstep(200.0, 5000.0, dist);
+    float b = 1.0 - smoothstep(3000.0, 40000.0, dist);
+    vec3 w = pow(abs(up), vec3(4.0));
+    w /= w.x + w.y + w.z;
+    float s = uClock;
+    if (b > 0.0) {
+      wave += (ground(tSoil, vDetail + vec3(s * 1.7, s * 1.1, -s * 1.3), w, 128.0, up).xyz + ground(tSoil, vDetail - vec3(s * 1.2, -s * 0.9, s * 1.9), w, 64.0, up).xyz) * 0.09 * b;
+      wave += ground(tSoil, vDetail + vec3(-s * 0.8, s * 0.6, s * 0.7), w, 16.0, up).xyz * 0.13 * a;
+    }
+    float foam = smoothstep(1.6, 0.1, seaDepth) * smoothstep(0.42, 0.62, ground(tSoil, vDetail + s * 0.4, w, 8.0, up).w) * a;
+    n = normalize(mix(n, up + wave, wet));
+    rough = mix(rough, mix(0.26, 0.09, b), wet);
+    f0 = mix(f0, 0.02, wet);
+    albedo = mix(albedo, vec3(0.75), foam * wet);
+    #endif
+  }
+  #endif
+
+  vec3 nv = normalize(uBodyToView * n);
+  float shadow = 1.0;
+  vec3 sun = uSunLight;
+  vec3 ambient = uFill;
+  #ifdef HAS_AIR
+  float h = max(0.0, vHeight);
+  sun *= sunTransmittance(h, sunUp);
+  vec3 sky = skyIrradiance(sunUp) * uSunLight;
+  // Slopes see less sky.
+  ambient += sky * (0.35 + 0.65 * max(0.0, dot(n, up)));
+  #else
+  sun *= smoothstep(-0.004, 0.012, sunUp);
+  #endif
+  #ifdef HAS_CLOUDS
+  {
+    vec3 at = up * uRadius;
+    float up1 = max(0.12, sunUp);
+    vec3 hit = normalize(at + uSunDirBody * (uCloudShell.x - vHeight) / up1);
+    float cover = cloudCover(hit, 3.0);
+    sun *= mix(1.0, 0.13, cover * cover);
+    ambient *= mix(1.0, 0.72, cover);
+  }
+  #endif
+
+  float a = rough * rough;
+  float nvw = max(0.02, dot(nv, view));
+  vec3 lit = vec3(0.0);
+  vec3 spec = vec3(0.0);
+  #if NUM_DIR_LIGHTS > 0
+  {
+    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+    DirectionalLightShadow s = directionalLightShadows[0];
+    shadow = getShadow(directionalShadowMap[0], s.shadowMapSize, s.shadowIntensity, s.shadowBias, s.shadowRadius, vDirectionalShadowCoord[0]);
+    #endif
+    vec3 l = directionalLights[0].direction;
+    float nl = max(0.0, dot(nv, l));
+    vec3 hv = normalize(l + view);
+    float vh = max(0.0, dot(view, hv));
+    float fr = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+    lit += sun * shadow * nl / PI;
+    spec += sun * shadow * nl * fr * ggx(max(0.0, dot(nv, hv)), a) * smith(nl, nvw, a);
+  }
+  #endif
+  #if NUM_POINT_LIGHTS > 0
+  for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+    vec3 d = pointLights[i].position + vView;
+    float r = length(d);
+    lit += pointLights[i].color * getDistanceAttenuation(r, pointLights[i].distance, pointLights[i].decay) * max(0.0, dot(nv, d / r)) / PI;
+  }
+  #endif
+  #if NUM_SPOT_LIGHTS > 0
+  for (int i = 0; i < NUM_SPOT_LIGHTS; i++) {
+    vec3 d = spotLights[i].position + vView;
+    float r = length(d);
+    float c = dot(d / r, spotLights[i].direction);
+    float cone = smoothstep(spotLights[i].coneCos, spotLights[i].penumbraCos, c);
+    lit += spotLights[i].color * cone * getDistanceAttenuation(r, spotLights[i].distance, spotLights[i].decay) * max(0.0, dot(nv, d / r)) / PI;
+  }
+  #endif
+  vec3 color = albedo * (lit + ambient / PI) + spec + glow;
+
+  #if defined(HAS_WATER) && !defined(LAVA)
+  if (seaDepth > 0.0) {
+    float fr = 0.02 + 0.98 * pow(1.0 - nvw, 5.0);
+    #ifdef HAS_AIR
+    color += fr * sky / PI * 0.8;
+    #endif
+  }
+  #endif
+  #ifdef HAS_NIGHTMAP
+  {
+    vec2 uv = vec2(atan(-up.z, up.x) / 6.2831853 + 0.5, 0.5 + asin(clamp(up.y, -1.0, 1.0)) / 3.14159265);
+    vec3 night = textureLod(tNightMap, uv, 0.0).rgb;
+    float grain = texture2D(tSoil, vDetail.xz / 1024.0).b;
+    float city = smoothstep(0.12, 0.75, night.r);
+    color += vec3(1.0, 0.62, 0.28) * city * city * 0.9 * smoothstep(0.06, -0.12, sunUp) * (0.4 + grain) * smoothstep(3000.0, 60000.0, dist);
+  }
+  #endif
+  gl_FragColor = vec4(color, 1.0);
+}`;
+
+export interface TerrainTextures {
+  rock: Texture;
+  soil: Texture;
+}
+
+export interface TerrainMaterialInput {
+  body: Body;
+  textures: TerrainTextures;
+  air: Record<string, IUniform> | null;
+  clouds: Record<string, IUniform> | null;
+  colorMap: Texture | null;
+  nightMap: Texture | null;
+}
+
+export function terrainMaterial(input: TerrainMaterialInput): ShaderMaterial {
+  const { body, textures } = input;
+  const gas = !body.landable;
+  const defines: Record<string, string> = {};
+  if (input.air) defines.HAS_AIR = '';
+  if (input.clouds) defines.HAS_CLOUDS = '';
+  if (input.colorMap) defines.HAS_COLORMAP = '';
+  if (input.nightMap) defines.HAS_NIGHTMAP = '';
+  if (gas) defines.GAS = '';
+  if (body.terrain.seaLevel !== undefined && !gas) defines.HAS_WATER = '';
+  if (body.kind === 'lava') defines.LAVA = '';
+  textures.rock.wrapS = textures.rock.wrapT = RepeatWrapping;
+  textures.soil.wrapS = textures.soil.wrapT = RepeatWrapping;
+  const uniforms: Record<string, IUniform> = {
+    ...UniformsUtils.clone(UniformsLib.lights),
+    uCenter: { value: new Vector3() },
+    uDetailOffset: { value: new Vector3() },
+    uMorph: { value: 0 },
+    tRock: { value: textures.rock },
+    tSoil: { value: textures.soil },
+    tColorMap: { value: input.colorMap },
+    tNightMap: { value: input.nightMap },
+    uSunDirBody: { value: new Vector3(1, 0, 0) },
+    uSunLight: { value: new Vector3(1, 1, 1) },
+    uFill: { value: new Vector3() },
+    uWater: { value: new Vector3(...body.terrain.palette.water) },
+    uRockTint: { value: new Vector3(...body.terrain.palette.rock) },
+    uClock: { value: 0 },
+    uGlow: { value: 1 },
+    uBodyToView: { value: new Matrix3() },
+    uRadius: { value: body.radius },
+    ...input.air,
+    ...input.clouds,
+  };
+  if (!input.air && input.clouds) delete defines.HAS_CLOUDS;
+  return new ShaderMaterial({
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    uniforms,
+    defines,
+    lights: true,
+  });
+}

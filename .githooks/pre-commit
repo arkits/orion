@@ -1,0 +1,40 @@
+#!/bin/sh
+# Lint, format-check, type-check and test exactly what is being committed.
+# Checks run on a copy of the index, so unstaged work can neither break nor
+# rescue a commit.
+set -e
+
+root=$(git rev-parse --show-toplevel)
+if [ ! -d "$root/node_modules" ]; then
+  echo "pre-commit: dependencies are missing, run npm ci first" >&2
+  exit 1
+fi
+
+snapshot=$(mktemp -d)
+trap 'rm -rf "$snapshot"' EXIT
+trap 'exit 1' HUP INT TERM
+
+cd "$root"
+# Binary assets are large and no check reads them.
+git ls-files -z -- . ':!public/models' ':!public/planets/*.webp' ':!public/audio' ':!art' |
+  git checkout-index -z --stdin --prefix="$snapshot/"
+ln -s "$root/node_modules" "$snapshot/node_modules"
+
+# Git exports GIT_DIR and friends to hooks. Keep them away from the tools.
+unset $(git rev-parse --local-env-vars)
+cd "$snapshot"
+
+run() {
+  echo "pre-commit: $1"
+  shift
+  if ! "$@" >"$snapshot/.hook-output" 2>&1; then
+    cat "$snapshot/.hook-output" >&2
+    echo "pre-commit: failed, commit stopped" >&2
+    exit 1
+  fi
+}
+
+run lint npm run lint
+run format npm run fmt:check
+run types npm run typecheck
+run test npm test

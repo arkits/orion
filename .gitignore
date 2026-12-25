@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+.vercel
+.env*
+!.env.example
+__pycache__/
+*.blend1
+*.blend
+.shots/
+# Uncompressed model exports, rebuilt from art/*.py
+art/raw/

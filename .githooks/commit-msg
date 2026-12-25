@@ -1,0 +1,16 @@
+#!/bin/sh
+# Subject line: 72 characters at most, no trailing full stop.
+subject=$(sed -n '/^#/d;/./{p;q;}' "$1")
+case "$subject" in
+Merge\ * | Revert\ * | fixup!* | squash!*) exit 0 ;;
+esac
+if [ "${#subject}" -gt 72 ]; then
+  echo "commit-msg: subject is ${#subject} characters, keep it to 72" >&2
+  exit 1
+fi
+case "$subject" in
+*.)
+  echo "commit-msg: drop the full stop at the end of the subject" >&2
+  exit 1
+  ;;
+esac

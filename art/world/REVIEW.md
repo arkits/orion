@@ -1,0 +1,12 @@
+# Re-import review
+
+All cameras see the GLB after a factory reset. The ground plane and kit spacing are for review only. Rebuild from the repository root with `bash art/world/run.sh station_lod station outpost raider_lod raider rocks minerals props`. Blender 5.2 on macOS, python3 with Pillow and NumPy, and Arial Bold are required. WIDTH and SAMPLES control preview cost.
+
+- Station — the export lost paint tints and buried ceiling lights. Explicit glTF colour factors and a recessed ceiling restored them. The upper deck silhouette then lacked a landmark and the underside rim looked disconnected, so I added the belt lights and radial ribs. Finally the underside read as an empty black plate, so I built a stepped illuminated hub.
+- Outpost — the solar pivot broke through the cells and exposed foundations hid the ground contact. Offset the pivot and added a review floor. At human scale the cargo and terminal were featureless, so I added strap buckles, vents, bezel and reader. Added service access and level bands to the plain tower shaft and radial caution paint on the pad.
+- Raider — rear engines looked like flat discs, so I added baffles and hub rings plus underside pipe runs. The sensor strip was almost entirely buried, so I raised it and added scrap fins to break the trailing edges. Added diagonal cowl paint, muzzle bands and feeds to separate the dark upper surfaces.
+- Rocks — cloudy mottling obscured the impact features. Moved relief toward finer grit and added large impact basins. They looked drilled, so I backed off the depth and varied their radii. Broke up rounded silhouettes with eroded bands and added chipped strata.
+- Minerals — uniform seam heights made every deposit look mass-produced. Varied the bands and broadened metal growth, separated the ice blades and added basal splinters, then picked out cleavage planes with contrasting colours.
+- Props — the first-person lens hid the barrel and the sleeve protruded through its cuff. Corrected the camera and enlarged the cuff. Replaced square palms with tapered profiles and added articulated knuckle guards. Lifted the glove rubber value for finger contrast and added cargo end grilles and tool side indicators.
+
+The final station is baked facing glTF −Z. Run `node art/world/check.mjs` to clip its exported triangles against the hangar and approach and check the kit and sidecars. The repository validator assumes any JSON sidecar belongs to a walkable player ship, so its player requirements are inapplicable to station and raider.
