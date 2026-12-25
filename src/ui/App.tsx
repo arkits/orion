@@ -280,7 +280,7 @@ function Credits({ onClose }: { onClose: () => void }) {
           <dt>Sound effects and ship voice</dt>
           <dd>Generated with ElevenLabs, then cut and mixed for the game.</dd>
           <dt>Typefaces</dt>
-          <dd>Anybody by Tyler Finck and Martian Mono by Evil Martians, SIL Open Font License.</dd>
+          <dd>Saira by Omnibus-Type, SIL Open Font License.</dd>
           <dt>Built with</dt>
           <dd>three.js, React, Vite and TypeScript.</dd>
         </dl>
