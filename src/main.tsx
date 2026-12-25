@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { Audio } from './audio/audio.ts';
 import { Game } from './game/game.ts';
 import { Pipeline } from './render/pipeline.ts';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { describeMachine, report, startTelemetry } from './telemetry.ts';
 import { App } from './ui/App.tsx';
 import { Hud } from './ui/hud.ts';
@@ -20,6 +21,7 @@ for (const type of ['pointerdown', 'keydown'] as const)
 
 let game: Game | null = null;
 try {
+  if (!MeshoptDecoder.supported) throw new Error('No WebAssembly');
   const pipeline = new Pipeline(view, settings.graphics);
   game = new Game(view, pipeline, settings, audio);
   const gl = pipeline.renderer.getContext();
@@ -34,7 +36,7 @@ try {
   report(error, 'graphics start');
   ui.set({
     error:
-      'Orion needs WebGL 2. Turn on hardware acceleration, or try a current Chrome, Edge or Firefox.',
+      'Orion needs WebGL 2 and WebAssembly. Turn on hardware acceleration, or try a current Chrome, Edge or Firefox.',
   });
 }
 

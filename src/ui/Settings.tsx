@@ -283,7 +283,7 @@ export function SettingsPanel({ game, onClose }: { game: Game; onClose: () => vo
             </Row>
             <Row
               name="Crash reports"
-              help="Sends errors and graphics details to the developer. No personal data."
+              help="Sends errors, load times and graphics details to the developer."
             >
               <Toggle
                 label="Crash reports"

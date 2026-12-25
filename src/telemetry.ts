@@ -6,29 +6,27 @@ declare const __DEPLOY_ENV__: string;
 // A DSN only allows sending events, so it is safe to ship.
 const DSN = 'https://39c5a4fbfb86dd9ea37cb0a674cad932@o425745.ingest.us.sentry.io/4512661628256256';
 
-let allowed = true;
+const DEPLOYED = __DEPLOY_ENV__ !== 'local';
 
-/** Crash reports and frame-time samples, from deployed builds only. */
+/** Crash reports and load timings, from deployed builds only. */
 export function startTelemetry(enabled: boolean): void {
-  allowed = enabled;
   Sentry.init({
     dsn: DSN,
-    enabled: __DEPLOY_ENV__ !== 'local',
+    enabled: DEPLOYED && enabled,
     environment: __DEPLOY_ENV__,
     release: __RELEASE__ || undefined,
     dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [] },
     integrations: [Sentry.browserTracingIntegration()],
     tracesSampleRate: 0.2,
     ignoreErrors: ['ResizeObserver loop', /pointer ?lock/i],
-    beforeSend: (event) => (allowed ? event : null),
-    beforeSendTransaction: (event) => (allowed ? event : null),
-    beforeSendLog: (log) => (allowed ? log : null),
   });
 }
 
-export const allowTelemetry = (value: boolean): void => {
-  allowed = value;
-};
+/** The client checks this flag before anything is sent: errors, timings and sessions. */
+export function allowTelemetry(value: boolean): void {
+  const options = Sentry.getClient()?.getOptions();
+  if (options) options.enabled = DEPLOYED && value;
+}
 
 export function report(error: unknown, where: string): void {
   console.error(where, error);
