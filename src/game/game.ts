@@ -56,6 +56,9 @@ export interface Notice {
   life: number;
 }
 
+/** High enough for the curve of the Earth to fill the bottom of the menu. */
+const MENU_ALTITUDE = 60_000;
+
 export type Mode = 'menu' | 'seat' | 'foot' | 'dead';
 const LAMPS = 8;
 const FORWARD = new Vector3(0, 0, -1);
@@ -350,6 +353,7 @@ export class Game {
 
   async enterMenu(profile: Profile | null): Promise<void> {
     this.mode = 'menu';
+    this.pipeline.look.push = 1.5;
     this.input.enabled = false;
     this.input.unlock();
     this.fold = this.jump = this.autoland = null;
@@ -361,12 +365,18 @@ export class Game {
     const c = this.craft;
     const home = homePort(this.system);
     const earth = home.body!;
-    const up = home.position.clone().sub(earth.position).normalize();
-    c.pos
-      .copy(home.position)
-      .addScaledVector(up, 900)
-      .addScaledVector(new Vector3(0, 0, -1).applyQuaternion(home.rotation), 5200);
-    c.rot.copy(home.rotation);
+    // Over the day side whatever the date, with the sun behind the camera's shoulder.
+    const sun = this.system.stars[0]!.position.clone().sub(earth.position).normalize();
+    const side = new Vector3(0, 1, 0).cross(sun).normalize();
+    const up = sun
+      .clone()
+      .multiplyScalar(0.5)
+      .addScaledVector(sun.clone().cross(side), 0.52)
+      .addScaledVector(side, -0.69)
+      .normalize();
+    c.pos.copy(earth.position).addScaledVector(up, earth.radius + MENU_ALTITUDE);
+    const ahead = sun.addScaledVector(up, -sun.dot(up)).normalize().applyAxisAngle(up, 2.4);
+    c.rot.copy(lookAlong(ahead, up));
     c.model.gearDown = false;
     c.model.gear = 0;
     c.vel.set(0, 0, 0);
@@ -379,6 +389,7 @@ export class Game {
 
   async start(fresh: boolean, callsign = 'Pilot'): Promise<void> {
     await this.fadeTo(1, 0.5);
+    this.pipeline.look.push = 1;
     ui.set({ status: 'Prepping the deck' });
     const sol = this.catalog.byId(SOL_ID)!;
     if (fresh) this.profile = newProfile(callsign, SOL_ID, homePort(buildSystem(sol, [])).id);
@@ -888,7 +899,7 @@ export class Game {
         c.vel.addScaledVector(g.up, vn * 1.25).multiplyScalar(0.82);
         const damage = Math.max(0, vn - 10) * 1.5 + Math.max(0, flat.length() - 90) * 0.14;
         this.crash(damage, c.pos.clone().addScaledVector(g.up, -down));
-        this.fx.dust(c.pos.clone().addScaledVector(g.up, -down), g.up, 5, 10, this.groundTint());
+        this.fx.dust(c.pos.clone().addScaledVector(g.up, -down), g.up, 5, 10, this.groundTint(g));
       }
       this.controls.cruise = false;
       this.controls.throttle *= 0.6;
@@ -904,7 +915,7 @@ export class Game {
         g.up,
         c.radius * 0.7,
         1,
-        this.groundTint(),
+        this.groundTint(g),
       );
     const push =
       this.places.collide(c.pos, c.radius * 0.55) ?? this.fields.collide(c.pos, c.radius * 0.6);
@@ -920,7 +931,9 @@ export class Game {
     }
   }
 
-  private groundTint(): [number, number, number] {
+  /** Colour of what the thrusters kick up: soil, or spray over the sea. */
+  private groundTint(g: Ground): [number, number, number] {
+    if (g.kind === 'water' && g.body?.kind !== 'lava') return [0.62, 0.68, 0.72];
     const p = this.world.nearest?.body.terrain.palette.mid ?? [0.4, 0.4, 0.4];
     return [p[0] * 0.5, p[1] * 0.5, p[2] * 0.5];
   }
@@ -954,9 +967,12 @@ export class Game {
         g.up,
         c.radius,
         16,
-        this.groundTint(),
+        this.groundTint(g),
       );
     this.port = g.station ?? (g.kind === 'pad' ? g.settlement : null);
+    // The trip is over, so its marker goes and the next step can set its own.
+    if (this.nav && (this.nav.key === this.port?.id || this.nav.key === g.body?.id))
+      this.nav = null;
     if (g.body && !this.profile.landedOn.includes(g.body.id)) {
       this.profile.landedOn.push(g.body.id);
       this.notice(`First landing on ${g.body.name}`, 'good', 6);

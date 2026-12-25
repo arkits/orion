@@ -67,10 +67,10 @@ export class Hud {
     c.fillStyle = g;
     c.fillRect(0, h - low, w, low);
     for (const x of [0, w]) {
-      const r = 430 * u;
+      const r = 380 * u;
       const t = c.createRadialGradient(x, 0, 0, x, 0, r);
-      t.addColorStop(0, 'rgba(6,5,8,0.62)');
-      t.addColorStop(0.45, 'rgba(6,5,8,0.4)');
+      t.addColorStop(0, 'rgba(6,5,8,0.4)');
+      t.addColorStop(0.45, 'rgba(6,5,8,0.24)');
       t.addColorStop(1, 'rgba(6,5,8,0)');
       c.fillStyle = t;
       c.fillRect(x ? w - r : 0, 0, r, r);
@@ -524,6 +524,8 @@ export class Hud {
     const left = x - width / 2;
     if (rig.seam) {
       const color = ORE_COLORS[rig.seam.ore];
+      c.fillStyle = 'rgba(8,7,10,0.62)';
+      c.fillRect(left - 14 * u, y - 24 * u, width + 28 * u, 78 * u);
       display(c, 20 * u, 800, 'ultra-condensed');
       this.text(ORE_NAMES[rig.seam.ore], left, y, color);
       mono(c, 11 * u, 500);
@@ -531,7 +533,7 @@ export class Hud {
         `${rig.seam.left} of ${rig.seam.total} units   ${formatDistance(rig.distance)}`,
         left + width,
         y,
-        C.dim,
+        C.bone,
         'right',
       );
       const h = 14 * u;

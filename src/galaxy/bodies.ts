@@ -287,7 +287,7 @@ export const EARTH_AIR: AtmosphereParams = {
   mieScale: 1200,
   mieColor: [1, 1, 1],
   mieG: 0.8,
-  absorb: [0.65e-6, 1.881e-6, 0.085e-6],
+  absorb: [0.33e-6, 0.8e-6, 0.05e-6],
   pressure: 1,
 };
 

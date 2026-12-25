@@ -271,7 +271,9 @@ float cloudDensity(vec3 dir, float h, float lod) {
   float y = clamp((h - uCloudShell.x) / (uCloudShell.y - uCloudShell.x), 0.0, 1.0);
   float cover = cloudCover(dir, lod);
   if (cover < 0.01) return -1.0;
-  float profile = smoothstep(0.0, 0.1, y) * smoothstep(1.0, 0.25 + cover * 0.3, y);
+  // Thin cover grows low, flat puffs; only a full sky builds to the top of the layer.
+  float top = mix(0.34, 1.0, smoothstep(0.15, 0.85, cover));
+  float profile = smoothstep(0.0, 0.1, y) * smoothstep(top, top * (0.25 + cover * 0.3), y);
   // The noise is 64 texels a side; lod counts from the largest tile, 21 km.
   vec3 p = dir * (uRadius + h) / 21000.0 + uCloudSeed + vec3(uTime * 0.00018, 0.0, 0.0);
   float base = textureLod(tCloudNoise, p, max(0.0, lod)).r;
@@ -315,8 +317,12 @@ void main() {
   float start = max(air.x, 0.0);
   float ground = groundDistance(uCameraHeight, mu);
   float end = min(air.y, sceneT);
-  // Terrain may be coarser than the sphere far away; never march through the planet.
-  if (ground > 0.0 && sceneT > 1e29) end = min(end, ground);
+  // Never march through the planet. A ray that only skims below the reference sphere is
+  // looking across a lowland, though, and has air all the way.
+  if (ground > 0.0 && sceneT > 1e29) {
+    float lowest = heightAt(-(uRadius + uCameraHeight) * mu, mu);
+    if (lowest < -0.012 * uRadius) end = min(end, ground);
+  }
   float jitter = ign(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0));
 
   float cosSun = dot(dir, uSunDir);
@@ -376,7 +382,10 @@ void main() {
           // Two scattering octaves keep thick cloud from going black.
           float lit = exp(-tau) * phase + exp(-tau * 0.24) * 0.055 + exp(-tau * 0.06) * 0.02;
           float powder = 1.0 - 0.55 * exp(-d * 5.0);
-          vec3 sun = sunTransmittance(h, ms) * uSunLight * lit * powder * 2.7;
+          // Light bounced about inside a cloud loses less of its blue than the direct beam.
+          vec3 through = sunTransmittance(h, ms);
+          through = mix(through, vec3(max(through.r, max(through.g, through.b))), 0.45 * smoothstep(0.05, 0.5, ms));
+          vec3 sun = through * uSunLight * lit * powder * 2.9;
           float y = (h - uCloudShell.x) / thick;
           vec3 sky = skyIrradiance(ms) * uSunLight * (0.28 + 0.5 * y) / PI * 1.3;
           float clear = exp(-ext * dt);
@@ -437,7 +446,7 @@ void main() {
   // A bright sky drowns the stars behind it.
   if (sceneT > 1e29) {
     float glare = dot(light, vec3(0.2, 0.7, 0.1));
-    color *= mix(1.0, step(2.0, max(color.r, color.g)), smoothstep(0.02, 0.35, glare));
+    color *= mix(1.0, smoothstep(2.0, 60.0, max(color.r, color.g)), smoothstep(0.02, 0.35, glare));
   }
   outColor = vec4(color * through + light, 1.0);
 }`;

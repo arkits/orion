@@ -161,7 +161,7 @@ void main() {
   color = agxOut(agx(color));
   // Faint split tone: warm highlights, cool shadows.
   float l = dot(color, vec3(0.3, 0.6, 0.1));
-  color *= mix(vec3(0.95, 0.99, 1.06), vec3(1.03, 1.0, 0.96), smoothstep(0.0, 0.6, l));
+  color *= mix(vec3(0.95, 0.99, 1.06), vec3(1.012, 1.0, 0.985), smoothstep(0.0, 0.6, l));
   color = mix(color, vec3(l * 1.3, l * 0.16, l * 0.1) + vec3(0.12, 0.0, 0.005), uHurt * smoothstep(0.05, 0.42, r2));
   color = mix(color, uFadeColor, uFade);
   color = pow(max(color, 0.0), vec3(1.0 / uGamma));

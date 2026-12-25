@@ -64,7 +64,7 @@ export const TUTORIAL: Step[] = [
   },
   {
     title: 'Sell the load',
-    text: 'Fly to any station or settlement. {autoland} docks for you within 9 km. Open its services with {interact} and sell.',
+    text: 'Lift off, climb above 1.5 km and press {fold} to reach the marked station. {autoland} docks for you within 9 km. Then open its services with {interact} and sell.',
     reward: 900,
     nav: (g) => (g.mode === 'seat' && !g.craft.landed ? homeKey(g) : null),
     done: (g) => g.sold > 0,

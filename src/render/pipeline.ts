@@ -90,8 +90,10 @@ export class Pipeline {
     fadeColor: new Vector3(0, 0, 0),
     exposureMin: 0.04,
     exposureMax: 3.2,
+    /** Extra stops for a staged shot, as a factor. */
+    push: 1,
     key: 0.165,
-    vignette: 0.75,
+    vignette: 0.42,
   };
   private sceneTarget!: WebGLRenderTarget;
   private ping!: WebGLRenderTarget;

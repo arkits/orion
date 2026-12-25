@@ -5,6 +5,7 @@ import {
   UniformsLib,
   UniformsUtils,
   Vector3,
+  Vector4,
   Matrix3,
   type IUniform,
 } from 'three';
@@ -88,6 +89,7 @@ uniform vec3 uWater;
 uniform vec3 uRockTint;
 uniform float uClock;
 uniform float uGlow;
+uniform vec4 uPhotoColor;
 uniform mat3 uBodyToView;
 varying vec3 vNormalB;
 varying vec3 vUp;
@@ -137,6 +139,7 @@ void main() {
     vec2 uv = vec2(lon + 0.5, 0.5 + asin(clamp(up.y, -1.0, 1.0)) / 3.14159265);
     float lod = log2(max(1e-6, length(vec2(length(dFdx(up)), length(dFdy(up))))) * 4096.0 / 6.2831853);
     vec3 photo = textureLod(tColorMap, uv, max(0.0, lod)).rgb;
+    photo = mix(vec3(dot(photo, vec3(0.3, 0.59, 0.11))), photo, uPhotoColor.w) * uPhotoColor.rgb;
     #ifdef GAS
     albedo = photo;
     #else
@@ -205,13 +208,18 @@ void main() {
     albedo = mix(albedo, sea, wet);
     vec3 wave = vec3(0.0);
     float a = 1.0 - smoothstep(200.0, 5000.0, dist);
-    float b = 1.0 - smoothstep(3000.0, 40000.0, dist);
+    float b = 1.0 - smoothstep(3000.0, 60000.0, dist);
     vec3 w = pow(abs(up), vec3(4.0));
     w /= w.x + w.y + w.z;
     float s = uClock;
     if (b > 0.0) {
       wave += (ground(tSoil, vDetail + vec3(s * 1.7, s * 1.1, -s * 1.3), w, 128.0, up).xyz + ground(tSoil, vDetail - vec3(s * 1.2, -s * 0.9, s * 1.9), w, 64.0, up).xyz) * 0.09 * b;
       wave += ground(tSoil, vDetail + vec3(-s * 0.8, s * 0.6, s * 0.7), w, 16.0, up).xyz * 0.13 * a;
+      // Long swell, and wide patches where wind roughens the water or leaves it slick.
+      wave += ground(tRock, vDetail + vec3(s * 3.1, -s * 1.4, s * 2.3), w, 700.0, up).xyz * 0.05 * b;
+      float gust = ground(tRock, vDetail + s * 2.0, w, 5200.0, up).w * 0.6 + ground(tSoil, vDetail - s * 1.3, w, 1700.0, up).w * 0.4;
+      wave *= mix(0.45, 1.5, smoothstep(0.3, 0.7, gust));
+      albedo = mix(albedo, albedo * mix(0.78, 1.3, smoothstep(0.3, 0.7, gust)), wet * b);
     }
     float foam = smoothstep(1.6, 0.1, seaDepth) * smoothstep(0.42, 0.62, ground(tSoil, vDetail + s * 0.4, w, 8.0, up).w) * a;
     n = normalize(mix(n, up + wave, wet));
@@ -287,7 +295,9 @@ void main() {
   if (seaDepth > 0.0) {
     float fr = 0.02 + 0.98 * pow(1.0 - nvw, 5.0);
     #ifdef HAS_AIR
-    color += fr * sky / PI * 0.8;
+    // Facets tipped toward the horizon mirror its brighter, paler sky.
+    float tilt = max(0.0, dot(reflect(-view, nv), normalize(uBodyToView * up)));
+    color += fr * sky / PI * mix(1.7, 0.7, smoothstep(0.0, 0.5, tilt));
     #endif
   }
   #endif
@@ -302,6 +312,12 @@ void main() {
   #endif
   gl_FragColor = vec4(color, 1.0);
 }`;
+
+/** Tint, then saturation. */
+const PHOTO_COLOR: Record<string, [number, number, number, number]> = {
+  'sol/mars': [1, 0.94, 0.74, 0.62],
+  'sol/earth': [1, 1, 1, 0.84],
+};
 
 export interface TerrainTextures {
   rock: Texture;
@@ -332,6 +348,8 @@ export function terrainMaterial(input: TerrainMaterialInput): ShaderMaterial {
   textures.soil.wrapS = textures.soil.wrapT = RepeatWrapping;
   const uniforms: Record<string, IUniform> = {
     ...UniformsUtils.clone(UniformsLib.lights),
+    // The published maps are colour-stretched; this brings them back to what an eye would see.
+    uPhotoColor: { value: new Vector4(...(PHOTO_COLOR[body.id] ?? [1, 1, 1, 1])) },
     uCenter: { value: new Vector3() },
     uDetailOffset: { value: new Vector3() },
     uMorph: { value: 0 },

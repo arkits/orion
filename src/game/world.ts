@@ -20,6 +20,7 @@ import type { Catalog } from '../galaxy/catalog.ts';
 import { GAME_AU, SCALE } from '../galaxy/scale.ts';
 import type { Body, StarSystem } from '../galaxy/types.ts';
 import type { TerrainTextures } from '../planet/material.ts';
+import { starColor } from '../galaxy/startypes.ts';
 import { Planet, type PlanetAssets } from '../planet/planet.ts';
 import type { WorkerPool } from '../planet/pool.ts';
 import { makeRings, makeSun } from '../render/bodies.ts';
@@ -28,6 +29,7 @@ import { loadMap } from '../render/resources.ts';
 import { Sky } from '../render/sky.ts';
 
 /** Sunlight irradiance used for a world in the habitable zone. */
+const SOL_TINT = new Vector3(...starColor(5772));
 const SUN_LEVEL = 20;
 
 interface LoadedPlanet {
@@ -154,8 +156,10 @@ export class World {
     const flux = star.luminosity / Math.max(d * d, 1e-6);
     // Real flux spans ten orders of magnitude. Compress it so every world is playable.
     const level = SUN_LEVEL * clamp(flux ** 0.22, 0.12, 2.6);
+    // Eyes and film are balanced for the Sun, so its light is white and other stars differ.
+    out.set(...star.color).divide(SOL_TINT);
     return out
-      .set(...star.color)
+      .divideScalar(Math.max(out.x, out.y, out.z))
       .lerp(new Vector3(1, 1, 1), 0.45)
       .multiplyScalar(level);
   }
@@ -417,7 +421,7 @@ export class World {
     // Set the camera like a photographer would: sunlit scenes stop down, night opens up.
     const lit = Math.max(peak * 0.9, skyPeak) * (1 - indoors * 0.82);
     const look = this.pipeline.look;
-    look.exposureMax = clamp(5.2 / (lit + 1.6), 0.24, 2.6);
+    look.exposureMax = clamp(6.6 / (lit + 1.6), 0.24, 2.6) * look.push;
     look.exposureMin = look.exposureMax * 0.22;
     const gain =
       clamp(0.62 / look.exposureMax, 0.2, 3.4) *
