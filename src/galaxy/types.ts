@@ -85,6 +85,46 @@ export interface TerrainParams {
   /** Real elevation data in public/planets. */
   heightmap?: string;
   sites: SitePatch[];
+  /** Passages worked out from `Body.courses` once the ground is known. */
+  cuts?: CutParams[];
+  /** Which way the star is, in body axes, for the shade inside cuts. */
+  sun?: [number, number, number];
+}
+
+/** A canyon or a cave to fly through: where it starts, where it heads, and how far. */
+export interface CourseSpec {
+  id: string;
+  name: string;
+  kind: 'canyon' | 'cave';
+  dir: [number, number, number];
+  /** Radians from north, clockwise. */
+  heading: number;
+  /** Metres. */
+  length: number;
+  seed: number;
+  /** Colour of the light the crystals give, in caves. */
+  glow?: [number, number, number];
+  /** Cut into ice, not rock. */
+  ice?: boolean;
+}
+
+/** The same passage as the ground sees it: a line of points with a floor. */
+export interface CutParams {
+  kind: CourseSpec['kind'];
+  seed: number;
+  /** Unit directions, three numbers a point, evenly spaced. */
+  dirs: number[];
+  /** Metres above the reference radius, and metres from there up to the rim. */
+  floor: number[];
+  depth: number[];
+  /** Metres between points. */
+  step: number;
+  /** Half the width of the floor, and the width of each wall. */
+  half: number;
+  wall: number;
+  /** Stretches with rock overhead, in points along the line. */
+  roofs: [from: number, to: number][];
+  ice?: boolean;
 }
 
 /** An area levelled for a settlement. */
@@ -147,6 +187,7 @@ export interface Body {
   colorMap?: string;
   nightMap?: string;
   settlements: Settlement[];
+  courses: CourseSpec[];
   real: boolean;
   blurb: string;
 }

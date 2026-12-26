@@ -1,8 +1,19 @@
 import type { Game } from '../game/game.ts';
 import { formatCredits } from '../core/math.ts';
 import { COMMODITIES, COMMODITY_IDS, UPGRADE_IDS, UPGRADES } from '../game/data.ts';
-import { cargoSpace, cargoUsed, freightUsed } from '../game/save.ts';
+import { MEDAL_NAMES } from '../game/records.ts';
+import { cargoSpace, cargoUsed, freightUsed, type Profile } from '../game/save.ts';
 import { Shell, useRevision } from './bits.tsx';
+
+/** Gold, silver and bronze won on the canyon and cave runs. */
+const medals = (won: Profile['medals']) => {
+  const all = Object.values(won ?? {});
+  const text = [3, 2, 1]
+    .map((m) => [all.filter((x) => x === m).length, MEDAL_NAMES[m]!.toLowerCase()] as const)
+    .filter(([n]) => n)
+    .map(([n, name]) => `${n} ${name}`);
+  return text.join(', ') || 'None';
+};
 
 export function Journal({ game, onClose }: { game: Game; onClose: () => void }) {
   useRevision();
@@ -34,7 +45,11 @@ export function Journal({ game, onClose }: { game: Game; onClose: () => void }) 
                     {m.done} of {m.kills} done
                   </span>
                 ) : null}
-                <button type="button" className="plain" onClick={() => game.setNav(m.target)}>
+                <button
+                  type="button"
+                  className="plain"
+                  onClick={() => game.setNav(m.kind === 'convoy' ? m.origin : m.target)}
+                >
                   Set course
                 </button>
                 <button type="button" className="plain danger" onClick={() => game.abandon(m.id)}>
@@ -94,8 +109,11 @@ export function Journal({ game, onClose }: { game: Game; onClose: () => void }) 
                   ['Worlds landed on', p.landedOn.length],
                   ['Raiders destroyed', p.stats.kills],
                   ['Units mined', p.stats.mined],
+                  ['Course medals', medals(p.medals)],
                   ['Earned', `${formatCredits(p.stats.earned)} cr`],
                   ['Ships lost', p.stats.deaths],
+                  ['Wingmen', p.crew?.map((w) => w.name).join(', ') || 'None'],
+                  ['Fines owed', p.fines ? `${formatCredits(p.fines)} cr` : 'None'],
                 ] as const
               ).map(([k, v]) => (
                 <tr key={k}>

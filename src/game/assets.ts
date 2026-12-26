@@ -82,6 +82,7 @@ const LATE = [
   'freighter',
   'freighter_lod',
   'frontier',
+  'cavern',
 ] as const;
 export type ModelName = (typeof NAMES)[number] | (typeof LATE)[number];
 
@@ -160,6 +161,7 @@ export class Models {
       const ships = ['warden', 'shuttle', 'prospector', 'freighter'] as const;
       await Promise.all([
         this.fetch('frontier'),
+        this.fetch('cavern'),
         ...ships.map(async (name) => {
           const [response] = await Promise.all([
             fetch(asset(`models/${name}.json`)),

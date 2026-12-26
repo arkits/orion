@@ -25,9 +25,12 @@ import {
   type UpgradeId,
 } from './data.ts';
 import { Comms } from './comms.ts';
+import { Courses } from './courses.ts';
+import { Crew } from './crew.ts';
 import { portsOf, pushMarket, quote, type Mission, type Port } from './economy.ts';
 import { Effects } from './fx.ts';
 import { MiningRig, type Seam } from './mining.ts';
+import { Jobs } from './jobs.ts';
 import { foldArrival, navPoints, type NavPoint } from './nav.ts';
 import { Places, type Ground } from './places.ts';
 import { AsteroidFields, Scatter, hitSphere, type Rock } from './rocks.ts';
@@ -35,6 +38,7 @@ import {
   activeShip,
   cargoSpace,
   cargoUsed,
+  carries,
   freightUsed,
   holdFree,
   loadProfile,
@@ -136,7 +140,8 @@ export class Game {
   sortie: Sortie | null = null;
   /** Between places, with the screen dark. */
   travelling = false;
-  private hopping = false;
+  /** Called when a quick fold ends. */
+  private hopped: (() => void) | null = null;
   readonly eye = new Vector3();
   heatFx = 0;
   frameMs = 16;
@@ -155,6 +160,9 @@ export class Game {
   readonly comms: Comms;
   readonly traffic = new Traffic(this);
   readonly signals = new Signals(this);
+  readonly courses = new Courses(this);
+  readonly crew = new Crew(this);
+  readonly jobs = new Jobs(this);
   catalog!: Catalog;
   drawScreens: ((game: Game, dt: number) => void) | null = null;
   drawHud: ((game: Game, dt: number) => void) | null = null;
@@ -180,6 +188,8 @@ export class Game {
   private readonly chasePos = new Vector3();
   private readonly chaseRot = new Quaternion();
   private readonly free = { yaw: 0, pitch: 0 };
+  /** How far the outside camera is let out, 0..1. */
+  private boom = 1;
   private gunIndex = 0;
   private gunTimer = 0;
   private saveTimer = 0;
@@ -241,7 +251,7 @@ export class Game {
       this.fx,
       {
         playerHit: (damage, from, hull) => this.onHit(damage, from, hull),
-        killed: (npc, mine) => this.onKill(npc, mine),
+        killed: (npc, mine, by) => this.onKill(npc, mine, by),
         fired: (at, player) => {
           const sound = player ? (this.spec.id === 'mintaka' ? 'gun' : 'gunHeavy') : 'enemyGun';
           this.hear(sound, at, 1600, 0.8);
@@ -301,16 +311,20 @@ export class Game {
     return this.settings.hints ? (TUTORIAL[this.profile.tutorial] ?? null) : null;
   }
 
-  private enterSystem(star: StarRef): void {
+  private enterSystem(star: StarRef, prepare?: (system: StarSystem) => void): void {
+    this.jobs.reset();
+    this.crew.reset();
     this.combat.clear();
     this.traffic.reset();
     this.signals.reset();
+    this.courses.reset();
     this.comms.clear();
     this.fields.reset();
     this.fields.keepOut.length = 0;
     this.scatter.clear();
     this.clearPickups();
     const system = buildSystem(star, this.catalog.planetsOf(star));
+    prepare?.(system);
     this.world.enter(system);
     this.places.enter(system);
     this.navs = navPoints(system);
@@ -379,6 +393,40 @@ export class Game {
     c.landed = this.ground;
   }
 
+  /** Sets the ship flying at a place, with everything about it settled. */
+  putShip(at: Vector3, rot: Quaternion, speed: number): void {
+    const c = this.craft;
+    c.landed = null;
+    c.pos.copy(at);
+    c.rot.copy(rot);
+    c.rate.set(0, 0, 0);
+    c.vel.copy(c.forward).multiplyScalar(speed);
+    c.boostCharge = 1;
+    c.boostSpent = false;
+    c.model.gearDown = false;
+    c.model.gear = 0;
+    this.autoland = null;
+    this.port = null;
+    this.stick.x = this.stick.y = 0;
+    this.controls.cruise = false;
+    this.controls.throttle = 0.6;
+    this.chaseRot.copy(rot);
+    this.camera.copy(at);
+    this.world.update(this.camera, 0);
+    this.ground = this.places.ground(at);
+  }
+
+  /** Brings a wrecked ship back as it was. */
+  revive(hull: number): void {
+    const c = this.craft;
+    c.dead = false;
+    c.hull = hull;
+    c.shield = c.maxShield;
+    c.model.root.visible = true;
+    this.mode = 'seat';
+    this.pipeline.look.hurt = 0;
+  }
+
   /** Hangs the ship in space where a jump would have dropped it. */
   private placeAtEdge(): void {
     const c = this.craft;
@@ -436,6 +484,9 @@ export class Game {
     if (c.dead || this.fold || this.jump || this.travelling) return 'Not now';
     if (this.combat.hostiles.some((n) => n.craft.pos.distanceTo(c.pos) < 8000))
       return 'Not with hostiles close by';
+    if (this.jobs.bound) return 'The convoy needs you';
+    if (this.profile.missions.some((m) => m.kind === 'smuggle' && !m.done))
+      return 'Not with unmarked crates aboard: fly them in yourself';
     if (star && this.jumpCost(star) > this.ship.fuel) return 'Not enough fuel';
     return null;
   }
@@ -459,9 +510,12 @@ export class Game {
         if (!this.profile.visited.includes(star.id)) this.profile.visited.push(star.id);
         this.craft.pos.copy(arrivalPoint(this.system));
       } else {
+        this.jobs.reset();
+        this.crew.reset();
         this.combat.clear();
         this.traffic.reset();
         this.signals.reset();
+        this.courses.reset();
         this.clearPickups();
       }
       this.fx.clear();
@@ -479,6 +533,12 @@ export class Game {
         await this.placeAtPort(nav.key);
         const { body } = this.ground ?? {};
         if (body && !this.profile.landedOn.includes(body.id)) this.profile.landedOn.push(body.id);
+      } else if (nav?.kind === 'course') {
+        const planet = await this.world.require(nav.body!);
+        await this.models.loadRest().catch(() => undefined);
+        const spec = nav.body!.courses.find((s) => s.id === nav.key)!;
+        if (this.models.has('cavern'))
+          this.courses.line(this.courses.open(spec, nav.body!, planet));
       } else {
         if (nav) {
           const sun = this.system.stars[0]!.position;
@@ -504,6 +564,7 @@ export class Game {
       if (port) {
         this.notice(`Docked at ${port.name}`, 'good');
         this.deliver(port);
+        this.jobs.docked(port.id);
       } else this.notice(`Arrived: ${nav?.name ?? this.system.star.name}`, 'info', 3);
     } finally {
       this.travelling = false;
@@ -534,7 +595,8 @@ export class Game {
     this.pipeline.look.push = 1;
     this.pipeline.look.hurt = 0;
     this.heatFx = 0;
-    this.enterSystem(sol);
+    const { sortie } = this;
+    this.enterSystem(sol, (system) => sortie.prepare(system));
     this.buildCraft();
     this.craft.model.gearDown = false;
     this.craft.model.gear = 0;
@@ -618,7 +680,7 @@ export class Game {
   }
 
   /** Waits for the ground near the camera, within reason. */
-  private async settleWorld(timeout: number): Promise<void> {
+  async settleWorld(timeout: number): Promise<void> {
     const until = performance.now() + timeout;
     await sleep(120);
     while (performance.now() < until) {
@@ -628,7 +690,7 @@ export class Game {
     }
   }
 
-  private fadeTo(value: number, seconds: number): Promise<void> {
+  fadeTo(value: number, seconds: number): Promise<void> {
     const { look } = this.pipeline;
     const from = look.fade;
     const t0 = performance.now();
@@ -866,6 +928,9 @@ export class Game {
     this.updatePickups(dt);
     this.traffic.update(dt);
     this.signals.update(dt);
+    this.courses.update(dt);
+    this.jobs.update(dt);
+    this.crew.update(dt);
     this.comms.update(this.time);
     if (this.sortie) {
       this.sortie.update(dt);
@@ -884,6 +949,14 @@ export class Game {
     if (i.hit('camera') && this.mode === 'seat') {
       this.chase = !this.chase;
       this.chaseRot.copy(this.craft.rot);
+    }
+    if (this.jobs.choice) {
+      const n = (['answer1', 'answer2', 'answer3'] as const).findIndex((a) => i.hit(a));
+      if (n >= 0) {
+        this.jobs.answer(n);
+        // The same keys pick tools and give orders.
+        i.swallow();
+      }
     }
     if (i.hit('lights')) {
       this.lights = !this.lights;
@@ -965,7 +1038,9 @@ export class Game {
       this.notice(this.tool === 'guns' ? 'Cannons' : 'Mining laser', 'info', 2);
     }
     if (i.hit('scan')) this.scan();
-    if (i.hit('respond')) this.signals.respond();
+    if (i.hit('respond') && !this.courses.respond()) this.signals.respond();
+    if (i.hit('wingAttack')) this.crew.attack();
+    if (i.hit('wingForm')) this.crew.toggle();
     if (i.hit('cruise')) this.toggleCruise();
     if (i.hit('nextTarget')) this.targetAhead();
     if (i.hit('nearestHostile')) this.targetHostile();
@@ -1081,7 +1156,14 @@ export class Game {
     let near = 0;
     const pace = saturate((speed - c.perf.speed * 0.6) / (c.perf.speed * 0.4));
     if (pace > 0 && !c.landed && !c.cruising && !this.autoland && this.mode === 'seat') {
-      if (g && g.kind !== 'hangar') near = 1 - (g.altitude - this.clearance()) / 110;
+      if (g && g.kind !== 'hangar') {
+        // Beside a cliff it is the way to the rock face that counts.
+        const lean = g.altitude < 400 ? Math.max(0.2, g.up.dot(g.normal)) : 1;
+        near = 1 - (g.altitude * lean - this.clearance()) / 110;
+        near = Math.max(near, 1 - (g.ceiling - this.clearance()) / 60);
+        if (this.courses.inside && this.places.walls(c.pos, c.radius + 26, g))
+          near = Math.max(near, 0.7);
+      }
       for (const r of this.fields.rocks) {
         if (r.left <= 0) continue;
         const gap = r.pos.distanceTo(c.pos) - r.size * 0.9 - c.radius * 0.6;
@@ -1145,10 +1227,14 @@ export class Game {
 
   /** Marks set by whatever is going on. */
   get beacons(): Beacon[] {
-    return this.sortie ? this.sortie.beacons() : this.signals.beacons;
+    if (this.sortie) return this.sortie.beacons();
+    if (this.jobs.active) return this.jobs.beacons;
+    const course = this.courses.beacons;
+    return course.length ? course : this.signals.beacons;
   }
   get task(): Task | null {
-    return this.sortie?.task ?? this.signals.scene?.task ?? null;
+    if (this.jobs.active) return this.jobs.task;
+    return this.sortie?.task ?? this.courses.task ?? this.signals.scene?.task ?? null;
   }
 
   jolt(k: number): void {
@@ -1264,7 +1350,12 @@ export class Game {
     const g = this.places.ground(c.pos);
     this.ground = g;
     const down = this.clearance();
-    if (g && g.altitude < down) {
+    const steep = !!g && g.up.dot(g.normal) < 0.8;
+    const walls = g ? this.places.walls(c.pos, c.radius * 0.6, g) : null;
+    if (walls) this.scrape(walls);
+    else if (g && steep && g.altitude < down)
+      this.scrape(g.normal.clone().multiplyScalar((down - g.altitude) * g.up.dot(g.normal)));
+    else if (g && g.altitude < down) {
       const vn = -c.vel.dot(g.up);
       const flat = c.vel.clone().addScaledVector(g.up, vn);
       const level = c.up.dot(g.normal);
@@ -1272,13 +1363,15 @@ export class Game {
       if (c.model.gear > 0.5 && gentle && this.controls.y <= 0) return this.touchDown(g);
       c.pos.addScaledVector(g.up, down - g.altitude);
       if (vn > 0) {
-        c.vel.addScaledVector(g.up, vn * 1.25).multiplyScalar(0.82);
-        const damage = Math.max(0, vn - 10) * 1.5 + Math.max(0, flat.length() - 90) * 0.14;
+        const racing = this.courses.inside;
+        c.vel.addScaledVector(g.up, vn * 1.25).multiplyScalar(racing ? 0.95 : 0.82);
+        const drag = racing ? 0.02 : 0.14;
+        const damage = Math.max(0, vn - 10) * 1.5 + Math.max(0, flat.length() - 90) * drag;
         this.crash(damage, c.pos.clone().addScaledVector(g.up, -down));
         this.fx.dust(c.pos.clone().addScaledVector(g.up, -down), g.up, 5, 10, this.groundTint(g));
       }
       this.controls.cruise = false;
-      this.controls.throttle *= 0.6;
+      if (!this.courses.inside) this.controls.throttle *= 0.6;
     } else if (
       g &&
       g.altitude < 26 &&
@@ -1293,20 +1386,37 @@ export class Game {
         1,
         this.groundTint(g),
       );
-    const push =
+    const solid =
       this.places.collide(c.pos, c.radius * 0.55) ??
-      this.fields.collide(c.pos, c.radius * 0.6) ??
-      this.combat.bump(c.pos, c.radius * 0.5);
+      this.courses.collide(c.pos, c.radius * 0.5) ??
+      this.fields.collide(c.pos, c.radius * 0.6);
+    const push = solid ?? this.combat.bump(c.pos, c.radius * 0.5);
     if (push) {
       c.pos.add(push);
       const n = push.normalize();
       const vn = -c.vel.dot(n);
       if (vn > 0) {
         c.vel.addScaledVector(n, vn * 1.35);
-        this.crash(Math.max(0, vn - 12) * 0.9, c.pos.clone().addScaledVector(n, -c.radius * 0.6));
+        // Clipping another ship in a fight hurts, but does not end it.
+        const damage = Math.min(Math.max(0, vn - 12) * 0.9, solid ? Infinity : 45);
+        this.crash(damage, c.pos.clone().addScaledVector(n, -c.radius * 0.6));
         this.controls.cruise = false;
       }
     }
+  }
+
+  /** A brush with a cliff: pushed off it, slowed, and hurt by how squarely it was met. */
+  private scrape(push: Vector3): void {
+    const c = this.craft;
+    c.pos.add(push);
+    const n = push.normalize();
+    const vn = -c.vel.dot(n);
+    this.controls.cruise = false;
+    if (vn <= 0) return;
+    const at = c.pos.clone().addScaledVector(n, -c.radius * 0.5);
+    c.vel.addScaledVector(n, vn * 1.3).multiplyScalar(0.96);
+    this.crash(Math.max(1, (vn - 12) * 0.55), at);
+    if (this.ground) this.fx.dust(at, n, 4, 6, this.groundTint(this.ground));
   }
 
   /** Colour of what the thrusters kick up: soil, or spray over the sea. */
@@ -1358,6 +1468,7 @@ export class Game {
     if (this.port) {
       this.notice(`Docked at ${this.port.name}`, 'good');
       this.deliver(this.port);
+      this.jobs.docked(this.port.id);
     }
     this.save();
   }
@@ -1406,6 +1517,7 @@ export class Game {
       return;
     }
     const g = this.places.ground(c.pos);
+    if (g && g.ceiling < Infinity) return this.notice('Not under a roof', 'warn', 3);
     if (g && g.altitude < 12000) {
       const town = this.places.settlementNear(c.pos, 9000);
       const to = town ? town.origin.clone().addScaledVector(g.up, 1.2) : null;
@@ -1450,6 +1562,8 @@ export class Game {
     if (c.landed) return 'Lift off first';
     if (this.places.hangarAt(c.pos, 60)) return 'Clear the hangar first';
     if (this.masked) return 'Drive masked: hostiles close by';
+    if (this.courses.racing) return 'Not during a run';
+    if (this.jobs.bound) return 'The convoy needs you here';
     const g = this.ground;
     if (g && g.altitude < 1500) return 'Too low: climb above 1.5 km';
     if (this.destination) {
@@ -1476,14 +1590,14 @@ export class Game {
   }
 
   /** A quick fold to somewhere that is not on the map. */
-  hop(at: Vector3, name: string): void {
+  hop(at: Vector3, name: string, then: () => void): void {
     const c = this.craft;
     this.spoolKind = null;
     this.spool = 0;
     this.autoland = null;
     this.controls.cruise = false;
     c.model.gearDown = false;
-    this.hopping = true;
+    this.hopped = then;
     const beyond = at.clone().multiplyScalar(2).sub(c.pos);
     this.fold = new Fold(c, at, beyond, name, this.system, 5.5);
     this.audio.play('fold', 1);
@@ -1528,10 +1642,12 @@ export class Game {
     this.controls.throttle = 0.35;
     this.audio.play('arrive', 1);
     this.shake = 0.5;
-    if (this.hopping) {
-      this.hopping = false;
-      return this.signals.arrive();
+    if (this.hopped) {
+      const then = this.hopped;
+      this.hopped = null;
+      return then();
     }
+    this.jobs.landed = this.time;
     if (nav) this.notice(`Arrived: ${nav.name}`, 'info', 3);
     this.ambush(nav, long);
     this.save();
@@ -1549,9 +1665,14 @@ export class Game {
     );
     let n = 0;
     if (wanted) n = wanted.kills! - wanted.done;
+    else if (this.jobs.expected) return;
     else if (profile.tutorial >= 5 && distance > 1e8 && this.time > this.encounter) {
       const risk = nav?.kind === 'field' ? 0.7 : nav?.kind === 'station' ? 0.05 : 0.2;
-      if (Math.random() < risk * (1.15 - system.security)) n = 1 + Math.floor(Math.random() * 2.4);
+      if (Math.random() < risk * (1.15 - system.security)) {
+        n = 1 + Math.floor(Math.random() * 2.4);
+        // A wing draws a bigger crowd.
+        if (Math.random() < this.crew.flyers.length * 0.45) n++;
+      }
     }
     if (n) this.spawnRaiders(n, wanted ? 1 + Math.min(3, wanted.kills! - 1) : undefined);
   }
@@ -1959,17 +2080,29 @@ export class Game {
     if (this.craft.hull <= 0) this.die('Shot down');
   }
 
-  private onKill(npc: Npc, mine: boolean): void {
+  private onKill(npc: Npc, mine: boolean, by: Npc | undefined): void {
     if (this.lock === npc) this.lock = null;
     this.sortie?.killed(npc, mine);
-    if (!mine || npc.stance !== 'hostile') return;
-    this.lastKill = this.time;
+    const who = this.crew.of(by);
+    this.jobs.killed(npc, mine || !!who);
+    if (this.crew.of(npc)) return this.crew.lost(npc);
+    if ((!mine && !who) || npc.stance !== 'hostile') return;
+    if (mine) this.lastKill = this.time;
+    // Nobody pays for a dead patrol.
+    if (npc.role === 'patrol') return;
     const p = this.profile;
-    p.stats.kills++;
+    if (mine) p.stats.kills++;
     if (this.sortie) return this.audio.say('targetDestroyed');
-    this.earn(npc.bounty);
-    this.notice(`${npc.name} destroyed. Bounty ${npc.bounty} cr`, 'good', 5);
-    this.audio.say('targetDestroyed');
+    if (who) {
+      const share = this.crew.scored(who, npc.bounty);
+      this.earn(share);
+      this.notice(`${who.name} got ${npc.name}. Your share ${share} cr`, 'good', 5);
+    } else {
+      this.earn(npc.bounty);
+      this.notice(`${npc.name} destroyed. Bounty ${npc.bounty} cr`, 'good', 5);
+      this.audio.say('targetDestroyed');
+      this.crew.cheer();
+    }
     for (const m of p.missions)
       if (m.kind === 'bounty' && m.system === this.system.star.id && m.done < m.kills!) {
         m.done++;
@@ -2227,9 +2360,16 @@ export class Game {
     this.fold = null;
     this.autoland = null;
     this.spoolKind = null;
-    this.profile.stats.deaths++;
     this.deathNote = why;
     this.chasePos.copy(this.camera);
+    if (this.courses.insured && !this.sortie) {
+      // Courses are flown under the marshals' insurance.
+      this.respawnAt = Infinity;
+      this.notice('Wrecked. Back to the start', 'bad', 4);
+      void sleep(1300).then(() => this.courses.restart(true));
+      return;
+    }
+    this.profile.stats.deaths++;
     this.sortie?.finish(false);
     this.save();
   }
@@ -2248,7 +2388,10 @@ export class Game {
     s.cargo = {};
     s.hull = 1;
     s.fuel = Math.max(s.fuel, 0.5);
-    p.missions = p.missions.filter((m) => m.kind !== 'haul');
+    // Whatever was aboard, or relied on this ship, went with it.
+    p.missions = p.missions.filter(
+      (m) => !carries(m) && m.kind !== 'convoy' && !(m.kind === 'recover' && m.done),
+    );
     const port = (this.system.stations.length ? homePort(this.system) : portsOf(this.system)[0])
       ?.id;
     if (port) p.at = { kind: 'docked', port };
@@ -2260,9 +2403,33 @@ export class Game {
     await this.start(false);
   }
 
+  /** Pays the pilot. Half goes to the patrol while there are fines to work off. */
   earn(credits: number): void {
-    this.profile.credits += credits;
-    if (credits > 0) this.profile.stats.earned += credits;
+    const p = this.profile;
+    if (credits > 0) p.stats.earned += credits;
+    const kept = Math.min(p.fines ?? 0, Math.ceil(credits / 2));
+    if (kept > 0) {
+      p.fines! -= kept;
+      credits -= kept;
+      this.notice(
+        p.fines ? `${kept.toLocaleString('en-US')} cr went to your fines` : 'Fines paid off',
+        'info',
+        3,
+      );
+    }
+    p.credits += credits;
+    ui.touch();
+  }
+
+  /** Settles with the patrol, as far as the money goes. */
+  payFines(): void {
+    const p = this.profile;
+    const n = Math.min(p.fines ?? 0, p.credits);
+    if (n <= 0) return this.audio.play('deny', 0.7);
+    p.fines! -= n;
+    p.credits -= n;
+    this.audio.play('trade', 0.8);
+    this.save();
     ui.touch();
   }
 
@@ -2270,7 +2437,7 @@ export class Game {
     const p = this.profile;
     if (p.missions.length >= 6)
       return (this.notice('Six contracts at once is the limit', 'warn'), false);
-    if (m.kind === 'haul' && holdFree(p) < m.units!)
+    if (carries(m) && holdFree(p) < m.units!)
       return (this.notice(`Needs ${m.units} units of free hold`, 'warn'), false);
     p.missions.push({ ...m });
     p.taken.push(m.id);
@@ -2282,11 +2449,12 @@ export class Game {
   }
 
   abandon(id: string): void {
+    if (this.jobs.active?.id === id) this.jobs.reset();
     this.profile.missions = this.profile.missions.filter((m) => m.id !== id);
     ui.touch();
   }
 
-  private complete(m: Mission): void {
+  complete(m: Mission): void {
     this.profile.missions = this.profile.missions.filter((x) => x.id !== m.id);
     this.earn(m.reward);
     this.notice(`Contract paid: ${m.reward.toLocaleString('en-US')} cr`, 'good', 6);
@@ -2299,7 +2467,7 @@ export class Game {
     const s = this.ship;
     for (const m of this.profile.missions.slice()) {
       if (m.target !== port.id) continue;
-      if (m.kind === 'haul') this.complete(m);
+      if (m.kind === 'haul' || (m.kind === 'recover' && m.done)) this.complete(m);
       if (m.kind === 'ore' && (s.cargo[m.commodity!] ?? 0) >= m.units!) {
         s.cargo[m.commodity!]! -= m.units!;
         this.complete(m);
@@ -2489,9 +2657,19 @@ export class Game {
       ).multiplyScalar(back);
       this.drag.lerp(drag, damp(4, dt));
       const offset = new Vector3(0, up, back).add(this.drag).applyQuaternion(q);
-      this.camera.copy(c.pos).add(offset);
+      // Between walls the camera comes in closer rather than looking out from the rock.
+      let boom = 1;
+      for (; boom > 0.3; boom -= 0.14) {
+        this.camera.copy(c.pos).addScaledVector(offset, boom);
+        const g = this.places.ground(this.camera);
+        if (!g || (g.altitude > 1.5 && g.ceiling > 1.5) || g.up.dot(g.normal) > 0.9) break;
+      }
+      this.boom += (boom - this.boom) * damp(boom < this.boom ? 14 : 2.5, dt);
+      this.camera.copy(c.pos).addScaledVector(offset, this.boom);
       const g = this.places.ground(this.camera);
-      if (g && g.altitude < 1.5) this.camera.addScaledVector(g.up, 1.5 - g.altitude);
+      if (g && g.altitude < 1.5 && g.altitude > -12)
+        this.camera.addScaledVector(g.up, 1.5 - g.altitude);
+      else if (g && g.ceiling < 1.5) this.camera.addScaledVector(g.up, g.ceiling - 1.5);
       cam.quaternion
         .copy(q)
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.07));
@@ -2519,6 +2697,7 @@ export class Game {
     const { pipeline, world, craft: c, camera } = this;
     const indoors = this.places.hangarAt(camera, 0) ? 1 : 0;
     world.indoors += (indoors - world.indoors) * (dt ? damp(3, dt) : 0);
+    world.shelter(c.pos.distanceTo(camera) < 200 ? c.pos : camera, dt);
     const frame = world.update(camera, dt);
     this.lastFrame = frame;
     this.lampLevel = clamp(1 / pipeline.look.exposureMax, 0.3, 5);
@@ -2531,6 +2710,7 @@ export class Game {
 
     this.combat.place(camera);
     this.scenery.update(camera, dt, lamp);
+    this.courses.draw(camera, lamp);
     c.model.root.position.copy(c.pos).sub(camera);
     c.model.root.quaternion.copy(c.rot);
     c.model.manned = this.mode === 'seat' || this.mode === 'menu';
@@ -2604,7 +2784,7 @@ export class Game {
   }
 
   private placeLamps(lamp: number): void {
-    const { craft: c, camera } = this;
+    const { craft: c, camera, world } = this;
     const want: { at: Vector3; color: string; power: number; range: number; near: number }[] = [];
     const d = c.pos.distanceTo(camera);
     if (d < 60)
@@ -2646,6 +2826,8 @@ export class Game {
         });
       }
     }
+    for (const l of this.courses.view?.lamps(camera) ?? [])
+      want.push({ ...l, near: l.at.distanceTo(camera) * 0.12 });
     want.sort((a, b) => a.near - b.near);
     this.lamps.forEach((l, i) => {
       const w = want[i];
@@ -2668,7 +2850,11 @@ export class Game {
     } else {
       h.position.copy(c.toWorld(c.model.anchor('headlight_0').setX(0))).sub(camera);
       h.target.position.copy(c.toWorld(new Vector3(0, -8, -100))).sub(camera);
-      h.intensity = dark && !c.dead ? 2600 * lamp : 0;
+      // Down in the dark the beam opens up, so walls show as well as the way ahead.
+      const deep = 1 - world.open.sun;
+      h.angle = 0.5 * (1 + 0.75 * deep);
+      h.penumbra = 0.6 + 0.4 * deep;
+      h.intensity = dark && !c.dead ? (2600 + 6500 * deep) * lamp : 0;
       h.distance = 1400;
     }
     h.target.updateMatrixWorld();
@@ -2756,7 +2942,7 @@ export class Game {
       fuelLow: this.ship.fuel < 0.12,
       holdFull: holdFree(this.profile) <= 0,
       atmosphere: !!g?.body?.atmosphere && g.altitude < g.body.atmosphere.height * 0.8,
-      pullUp: !!g && !this.autoland && fall > 25 && g.altitude < fall * 3.2,
+      pullUp: !!g && !this.autoland && !this.courses.inside && fall > 25 && g.altitude < fall * 3.2,
     };
     const quiet = c.dead || !this.audible;
     this.audible = this.mode !== 'dead' && !this.fold && !this.jump;

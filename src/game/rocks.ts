@@ -317,6 +317,8 @@ export class Scatter {
             const d = at(u + rng.next(), v + rng.next());
             if (body.terrain.sites.some((s) => near2(d, s.dir, (s.radius * 0.95) / body.radius)))
               continue;
+            // Nothing loose stays on a cliff.
+            if (planet.terrain.cuts.some((c) => c.onWall(d.x, d.y, d.z))) continue;
             const h = planet.terrain.height(d.x, d.y, d.z);
             if (planet.terrain.hasSea && h < 2) continue;
             const size = 0.16 + 1.9 * rng.next() ** 5 * (clump + 0.4);

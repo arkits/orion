@@ -358,6 +358,73 @@
         "raceGo": [10.44, 12.7],
         "raceWin": [13.4, 15.92]
       }
+    },
+    {
+      "take": "radio_wing_orders.0",
+      "level": -15,
+      "cuts": {
+        "wingForm": [0.1, 1.08],
+        "wingFree": [1.92, 3.52],
+        "wingTarget": [4.14, 5.7],
+        "wingHold": [6.24, 8.92],
+        "wingHired": [9.5, 11.44]
+      }
+    },
+    {
+      "take": "radio_wing_second.0",
+      "level": -15,
+      "cuts": {
+        "mateReady": [0.08, 1.58],
+        "mateEngage": [2.4, 4.35],
+        "mateKill": [5.02, 5.72],
+        "mateHit": [6.4, 7.84],
+        "mateBreak": [8.35, 9.9],
+        "mateGood": [10.45, 11.74],
+        "mateDown": [12.16, 15.36],
+        "mateClear": [15.9, 17.15],
+        "mateForm": [17.71, 18.61],
+        "mateFree": [19.19, 21.11],
+        "mateTarget": [21.57, 22.49],
+        "mateHold": [23.02, 25.54],
+        "mateHired": [26.06, 28.72]
+      }
+    },
+    {
+      "take": "radio_law.0",
+      "level": -15,
+      "cuts": {
+        "lawHail": [0.1, 3.16],
+        "lawFound": [4.55, 8.42],
+        "lawClear": [9.58, 11.46],
+        "lawBribe": [12.42, 14.51],
+        "lawInsult": [15.42, 18.12],
+        "lawRun": [18.97, 21.44],
+        "lawLost": [22.29, 24.19],
+        "lawThanks": [25.08, 27.2]
+      }
+    },
+    {
+      "take": "radio_foe_deals.0",
+      "level": -15,
+      "cuts": {
+        "foeDeal": [0.15, 3.9],
+        "foeTake": [4.41, 7.07],
+        "foeNoDeal": [7.66, 9.17],
+        "foeOffer": [9.96, 13.44]
+      }
+    },
+    {
+      "take": "radio_convoy.0",
+      "level": -15,
+      "cuts": {
+        "convoyReady": [0.05, 2.52],
+        "convoyChoice": [3.77, 8.51],
+        "convoyHit": [9.55, 11.63],
+        "convoyLost": [12.56, 14.54],
+        "convoyHurt": [15.52, 18.34],
+        "convoyDone": [19.28, 22.2],
+        "convoySold": [23.18, 26.16]
+      }
     }
   ],
   "sources": {
@@ -776,6 +843,26 @@
     "radio_control.0": {
       "prompt": "Traffic control over the radio: approach, departure, raiders reported, course live, clean run",
       "generation": "nPXznl1rKBQ9isSQsSvg"
+    },
+    "radio_wing_orders.0": {
+      "prompt": "Wingman lines over the radio: forming up, weapons free, on your target, waiting above, hired",
+      "generation": "GFyrek8fXUlzEH27ORk3"
+    },
+    "radio_wing_second.0": {
+      "prompt": "Second wingman over the radio: ready, engage, kill, hit, break, praise, out, clear, form up, weapons free, on target, waiting above, hired",
+      "generation": "aayQlX3OtiD82nEP3Hy9"
+    },
+    "radio_law.0": {
+      "prompt": "Patrol officer over the radio: hold for scan, cargo found, clean, bribed, insulted, chase, lost, thanks",
+      "generation": "sCGkzmPbuPvEoLo49OwY"
+    },
+    "radio_foe_deals.0": {
+      "prompt": "Raider deals over the radio: one freighter, pleased, refused, double for the box",
+      "generation": "rkVx8AanPNd7PaXmmlVS"
+    },
+    "radio_convoy.0": {
+      "prompt": "Freighter captain over the radio: ready, two routes, attacked, one lost, one hurt, safe, betrayed",
+      "generation": "ZvAn2hinYDP3uel6kfPZ"
     }
   }
 }

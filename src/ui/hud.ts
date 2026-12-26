@@ -5,6 +5,7 @@ import { Combat, DECOY_RANGE, ROLE_NAMES } from '../game/combat.ts';
 import { ORE_COLORS, ORE_NAMES } from '../game/data.ts';
 import { DECOYS, type Game } from '../game/game.ts';
 import { cargoSpace, cargoUsed, freightUsed } from '../game/save.ts';
+import type { Choice } from '../game/jobs.ts';
 import { ui } from './store.ts';
 import { C, display, small } from './theme.ts';
 
@@ -51,7 +52,8 @@ export class Hud {
     else this.foot();
     this.notices();
     this.objective();
-    this.banner();
+    if (game.jobs.choice) this.choice(game.jobs.choice);
+    else this.banner();
     this.caption();
     this.prompt();
     if (!game.input.locked && !game.input.onPad) this.clickHint();
@@ -370,6 +372,44 @@ export class Hud {
       small(c, 12 * u, 600);
       this.text('GEAR DOWN', x, base - 104 * u, C.amber);
     }
+    this.wing(x, base - 128 * u, width);
+  }
+
+  /** The hired wing: who is out there, how they are holding up and what they are doing. */
+  private wing(x: number, base: number, width: number): void {
+    const { c, u, game: g } = this;
+    const { crew } = g;
+    const list = g.sortie ? [] : crew.roster.filter((w) => w.flying);
+    if (!list.length) return;
+    let y = base;
+    for (const w of [...list].reverse()) {
+      const f = crew.flyers.find((x) => x.who === w);
+      const away = crew.away(w);
+      const state = away
+        ? `Back in ${Math.max(1, Math.round(away / 60))} min`
+        : !f
+          ? 'On the way'
+          : f.npc.busy
+            ? 'With you'
+            : f.npc.prey
+              ? 'Fighting'
+              : 'With you';
+      small(c, 11 * u, 600);
+      this.text(w.name, x, y - 5 * u, away ? C.dim : C.ice);
+      small(c, 11 * u, 500);
+      this.text(state, x + width, y - 5 * u, state === 'Fighting' ? C.pink : C.dim, 'right');
+      this.steps(x, y, width, 4 * u, f && !away ? w.hull : 0, w.hull < 0.35 ? C.red : C.ice);
+      y -= 26 * u;
+    }
+    if (!crew.flyers.length) return;
+    small(c, 11 * u, 500);
+    this.text(
+      crew.order === 'free' ? 'Wing: weapons free' : 'Wing: guns cold',
+      x,
+      y - 2 * u,
+      C.dim,
+    );
+    this.text(this.key('wingAttack'), x + width, y - 2 * u, C.dim, 'right');
   }
 
   private weapons(x: number, base: number): void {
@@ -502,7 +542,7 @@ export class Hud {
     this.text(formatDistance(clear), x, y, C.bone);
     small(c, 11 * u, 500);
     this.text('above ground', x, y - 32 * u, C.dim);
-    const fast = clear < 900 && vs < -14 && -vs * 5 > clear;
+    const fast = clear < 900 && vs < -14 && -vs * 5 > clear && !g.courses.inside;
     this.text(
       `${vs >= 0 ? '+' : '-'}${formatSpeed(Math.abs(vs))}`,
       x,
@@ -623,9 +663,9 @@ export class Hud {
       const chosen = n === g.nav;
       const d = n.at.distanceTo(from);
       if (!chosen) {
-        if (g.fold || g.craft.landed) continue;
+        if (g.fold || g.craft.landed || g.courses.inside) continue;
         if (
-          n.kind === 'settlement' &&
+          (n.kind === 'settlement' || n.kind === 'course') &&
           (d > 6e5 || this.behindBody(n.at, n.body!.position, n.body!.radius))
         )
           continue;
@@ -809,7 +849,7 @@ export class Hud {
         c.lineTo(q.x + s, q.y - s * 0.5);
         c.stroke();
       }
-      if (!b.name) continue;
+      if (!b.name || (b.bare && !off)) continue;
       const [tx, align] = this.beside(q.x);
       display(c, 17 * u);
       this.text(b.name, tx, q.y + 1 * u, C.bone, align);
@@ -1112,6 +1152,59 @@ export class Hud {
     c.globalAlpha = 1;
   }
 
+  /** Something to decide: the question, the answers with their keys, and the time left. */
+  private choice(q: Choice): void {
+    const { c, u, w, game: g } = this;
+    const wide = 560 * u;
+    const x = w / 2 - wide / 2;
+    const y = 26 * u;
+    const pad = 18 * u;
+    small(c, 13 * u, 500);
+    const rows = this.lines(q.text, wide - pad * 2);
+    const top = 40 * u + rows.length * 18 * u;
+    const row = 40 * u;
+    const high = top + q.options.length * row + 14 * u;
+    const left = clamp((q.until - g.time) / q.life, 0, 1);
+    c.globalAlpha = clamp((q.life - (q.until - g.time)) * 6, 0, 1);
+    c.fillStyle = 'rgba(11,10,13,0.86)';
+    c.fillRect(x, y, wide, high);
+    c.fillStyle = C.amber;
+    c.fillRect(x, y, 5 * u, high);
+    display(c, 24 * u);
+    c.textAlign = 'left';
+    c.fillText(q.title, x + pad, y + 30 * u);
+    small(c, 13 * u, 500);
+    c.fillStyle = C.bone;
+    rows.forEach((s, i) => c.fillText(s, x + pad, y + (51 + i * 18) * u));
+    const keys = ['answer1', 'answer2', 'answer3'] as const;
+    small(c, 13 * u, 600);
+    const chip = Math.max(...q.options.map((_, i) => c.measureText(this.key(keys[i]!)).width));
+    q.options.forEach((o, i) => {
+      const oy = y + top + 8 * u + i * row;
+      const chosen = q.picked === i;
+      c.globalAlpha = o.off ? 0.4 : 1;
+      c.fillStyle = chosen ? C.acid : 'rgba(233,228,212,0.07)';
+      c.fillRect(x + pad, oy, wide - pad * 2, row - 5 * u);
+      small(c, 13 * u, 600);
+      c.fillStyle = chosen ? C.ink : C.acid;
+      c.fillRect(x + pad, oy, chip + 18 * u, row - 5 * u);
+      c.fillStyle = chosen ? C.acid : C.ink;
+      c.textAlign = 'center';
+      c.fillText(this.key(keys[i]!), x + pad + chip / 2 + 9 * u, oy + 22.5 * u);
+      c.textAlign = 'left';
+      c.fillStyle = chosen ? C.ink : C.bone;
+      c.fillText(o.label, x + pad + chip + 30 * u, oy + 22.5 * u);
+      small(c, 12 * u, 500);
+      c.textAlign = 'right';
+      c.fillStyle = chosen ? C.ink : C.dim;
+      c.fillText(o.note, x + wide - pad - 10 * u, oy + 22.5 * u);
+      c.textAlign = 'left';
+    });
+    c.globalAlpha = 1;
+    c.fillStyle = left < 0.3 ? C.red : C.amber;
+    c.fillRect(x, y + high - 3 * u, wide * left, 3 * u);
+  }
+
   /** What was just said on the radio. */
   private caption(): void {
     const { c, u, w, h, game: g } = this;
@@ -1150,7 +1243,9 @@ export class Hud {
       small(c, 12.5 * u, 500);
       y = this.wrap(text, x, y + 22 * u, 400 * u, 19 * u) + 12 * u;
     }
-    for (const m of g.profile.missions.slice(0, 3)) {
+    // The one being played out already has the space above.
+    const waiting = g.profile.missions.filter((m) => m.id !== g.jobs.active?.id);
+    for (const m of waiting.slice(0, 3)) {
       small(c, 11.5 * u, 500);
       const count = m.kind === 'bounty' ? `  ${m.done}/${m.kills}` : '';
       this.text(m.title + count, x, y, m.system === g.system.star.id ? C.bone : C.dim);
@@ -1159,17 +1254,26 @@ export class Hud {
   }
 
   private wrap(text: string, x: number, y: number, width: number, line: number): number {
+    for (const row of this.lines(text, width)) {
+      this.text(row, x, y, C.bone);
+      y += line;
+    }
+    return y;
+  }
+
+  /** Breaks text into rows that fit, in the font that is set. */
+  private lines(text: string, width: number): string[] {
+    const out: string[] = [];
     let row = '';
     for (const word of text.split(' ')) {
       const next = row ? `${row} ${word}` : word;
       if (this.c.measureText(next).width > width && row) {
-        this.text(row, x, y, C.bone);
-        y += line;
+        out.push(row);
         row = word;
       } else row = next;
     }
-    this.text(row, x, y, C.bone);
-    return y + line;
+    out.push(row);
+    return out;
   }
 
   private prompt(): void {

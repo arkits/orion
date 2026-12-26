@@ -341,6 +341,7 @@ const GROUPS: [string, Action[]][] = [
     'Combat and mining',
     ['fire', 'altFire', 'missile', 'decoy', 'tool', 'scan', 'nextTarget', 'nearestHostile'],
   ],
+  ['Wing and choices', ['wingAttack', 'wingForm', 'answer1', 'answer2', 'answer3']],
   ['Pilot', ['camera', 'freelook', 'lights', 'interact', 'leaveSeat', 'jump', 'journal', 'pause']],
 ];
 
@@ -372,6 +373,10 @@ const PAD_HELP: Action[] = [
     'respond',
     'nearestHostile',
     'nextTarget',
+    'wingAttack',
+    'answer1',
+    'answer2',
+    'answer3',
   ] as const),
   ...(['interact', 'leaveSeat', 'camera', 'lights', 'map', 'journal', 'pause'] as const),
 ];

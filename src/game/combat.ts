@@ -156,7 +156,8 @@ export const DECOY_RANGE = 1800;
 
 export interface CombatEvents {
   playerHit(damage: number, from: Vector3, hull: boolean): void;
-  killed(npc: Npc, byPlayer: boolean): void;
+  /** `by` is whoever hit it last. */
+  killed(npc: Npc, byPlayer: boolean, by: Npc | undefined): void;
   fired(at: Vector3, player: boolean): void;
   /** A raider let a missile go at the player. */
   launched(at: Vector3): void;
@@ -237,7 +238,7 @@ export class Combat {
     const model = new ShipModel(this.models, id, PLUMES[role]);
     model.gearDown = false;
     model.gear = 0;
-    const craft = new Craft(model, spec.perf, spec.hull, spec.shield, 8);
+    const craft = new Craft(model, { ...spec.perf }, spec.hull, spec.shield, 8);
     craft.pos.copy(at);
     craft.rot.copy(lookAlong(face.clone().normalize(), new Vector3(0, 1, 0)));
     const armed = role === 'patrol' || role === 'wing';
@@ -458,7 +459,12 @@ export class Combat {
               size * 0.6,
             );
         this.on.boom(c.pos, size);
-        this.on.killed(n, player !== null && c.quiet < 6 && this.lastHitBy.get(c) === player);
+        const by = c.quiet < 6 ? this.lastHitBy.get(c) : undefined;
+        this.on.killed(
+          n,
+          player !== null && by === player,
+          this.npcs.find((o) => o.craft === by),
+        );
         this.remove(n);
       }
     }
@@ -495,10 +501,13 @@ export class Combat {
       const off = strayed(c, 3500);
       if (off > 0 && off < 20000) return (n.prey = player);
     }
-    const list: Craft[] =
+    const law = n.role === 'patrol';
+    const list: Craft[] = (
       n.stance === 'hostile'
-        ? this.npcs.filter((o) => o.stance !== 'hostile').map((o) => o.craft)
-        : this.hostiles.map((o) => o.craft);
+        ? // The law only fights those who fight it.
+          this.npcs.filter((o) => (law ? o.role === 'wing' : o.stance !== 'hostile'))
+        : this.hostiles.filter((o) => !law || o.role !== 'patrol')
+    ).map((o) => o.craft);
     if (n.stance === 'hostile' && player && fit(player)) list.push(player);
     const angry = c.quiet < 3 ? this.lastHitBy.get(c) : null;
     const hunters = this.npcs.filter(
@@ -513,8 +522,11 @@ export class Combat {
       if (o === angry) d *= 0.4;
       // Two at a time is a fight, everybody at once is a firing squad.
       if (n.stance === 'hostile' && o === player && hunters >= 2) d *= 3;
-      if (o === n.mark) d *= 0.45;
+      if (o === n.mark) d *= n.stance === 'friend' ? 0.1 : 0.45;
       if (o === n.prey) d *= 0.8;
+      // Two on one is quicker than one on one, twice.
+      if (n.tag === 'crew' && this.npcs.some((w) => w !== n && w.tag === 'crew' && w.prey === o))
+        d *= 0.6;
       if (n.stance === 'friend') d += strayed(o, 2500) * 2;
       // Help whoever is being hunted, starting with the player.
       if (n.stance === 'friend' && this.npcs.find((h) => h.craft === o)?.prey === player) d *= 0.6;
@@ -536,6 +548,8 @@ export class Combat {
     if (n.brain && n.busy) return n.brain(n, dt);
     const foe = this.foe(n, dt, player);
     if (!foe && n.brain) return n.brain(n, dt);
+    // Hired guns earn their pay: their cannons swing on a mount, and they stay on whoever they chase.
+    const hired = n.tag === 'crew';
     let aim: Vector3;
     if (!foe) {
       n.state = 'patrol';
@@ -568,7 +582,7 @@ export class Combat {
         const facing = c.forward.dot(aim.clone().sub(c.pos).normalize());
         k.throttle = d > 700 ? 1 : clamp(d / 900, 0.35, 1);
         // Burn from a good reserve until it is gone, rather than in coughs.
-        k.boost = d > 1800 && (c.boostOn || c.boostCharge > 0.7);
+        k.boost = d > (hired ? 2600 : 1800) && (c.boostOn || c.boostCharge > 0.7);
         n.reload -= dt;
         if (n.missiles > 0 && n.reload < 0 && facing > 0.94 && d > 1100 && d < 4200) {
           n.missiles--;
@@ -577,13 +591,14 @@ export class Combat {
           this.launch(c, rail, foe, 72, 1.35 + n.skill * 0.35, 640);
           if (foe === player) this.on.launched(rail);
         }
-        if (n.cooldown < 0 && facing > 0.978 && d < 1800) {
+        if (n.cooldown < 0 && facing > (hired ? 0.93 : 0.978) && d < 1800) {
           if (n.burst <= 0) n.burst = this.rng.int(4, 9);
           n.burst--;
-          n.cooldown = n.burst > 0 ? 0.13 : this.rng.range(0.7, 1.7) * (1.4 - n.skill);
+          n.cooldown =
+            n.burst > 0 ? 0.13 : this.rng.range(0.7, 1.7) * (hired ? 0.5 : 1) * (1.4 - n.skill);
           const guns = c.model.anchors('gun_');
           const muzzle = c.toWorld((guns[n.burst % guns.length] ?? new Vector3(0, 0, -8)).clone());
-          const spread = 0.0095 * (1.3 - n.skill);
+          const spread = (hired ? 0.006 : 0.0095) * (1.3 - n.skill);
           const dir = Combat.lead(muzzle, c.vel, foe.pos, foe.vel)
             .sub(muzzle)
             .normalize()
@@ -594,8 +609,9 @@ export class Combat {
             )
             .normalize();
           // Ships fighting each other take their time, so the player can still matter.
-          const damage = (6 + n.skill * 5) * (foe === player ? 1 : 0.55);
-          const color = n.stance === 'hostile' ? PIRATE : LAW;
+          const share = foe === player ? 1 : hired ? 1.3 : 0.55;
+          const damage = (6 + n.skill * 5) * share;
+          const color = n.stance === 'hostile' && n.role !== 'patrol' ? PIRATE : LAW;
           this.fire(c, muzzle, dir, damage, color, 1.1, n.stance);
         }
       } else {

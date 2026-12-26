@@ -1,6 +1,7 @@
 import type { TerrainParams } from '../galaxy/types.ts';
 import { buildChunk } from './chunk.ts';
 import { Heightmap } from './heightmap.ts';
+import { buildRoof } from './roof.ts';
 import { cloudNoise, detailTexture } from './textures.ts';
 import { Terrain } from './terrain.ts';
 
@@ -8,6 +9,7 @@ export type WorkerRequest =
   | { type: 'world'; world: number; params: TerrainParams; heightmap: ArrayBuffer | null }
   | { type: 'drop'; world: number }
   | { type: 'chunk'; id: number; world: number; face: number; level: number; x: number; y: number }
+  | { type: 'roof'; id: number; world: number; cut: number; roof: number; piece: number }
   | { type: 'clouds'; id: number; size: number }
   | { type: 'detail'; id: number; size: number; kind: 'rock' | 'soil' };
 
@@ -40,6 +42,24 @@ scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
         c.cover.buffer,
         c.extra.buffer,
       ]);
+      break;
+    }
+    case 'roof': {
+      const terrain = worlds.get(m.world);
+      const r = terrain ? buildRoof(terrain, m.cut, m.roof, m.piece) : null;
+      scope.postMessage(
+        { id: m.id, result: r },
+        r
+          ? [
+              r.position.buffer,
+              r.normal.buffer,
+              r.color.buffer,
+              r.cover.buffer,
+              r.extra.buffer,
+              r.index.buffer,
+            ]
+          : [],
+      );
       break;
     }
     case 'clouds': {

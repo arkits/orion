@@ -1,6 +1,7 @@
 import { clamp, saturate, smoothstep } from '../core/math.ts';
 import { craters, fbm, noise3, ridged } from '../core/noise.ts';
 import type { TerrainParams } from '../galaxy/types.ts';
+import { Cut, type Along } from './course.ts';
 import type { Heightmap } from './heightmap.ts';
 
 export interface SurfaceSample {
@@ -16,6 +17,7 @@ export interface SurfaceSample {
 }
 
 const DEM = { height: 0, slope: 0 };
+const UP: [number, number, number] = [0, 1, 0];
 
 /**
  * The height field of one world. The same code runs in the mesh workers and on
@@ -28,6 +30,7 @@ export class Terrain {
   private readonly oy: number;
   private readonly oz: number;
   private readonly sites: { x: number; y: number; z: number; h: number; r: number }[];
+  readonly cuts: Cut[];
   readonly hasSea: boolean;
   /** Radius of the same world with full-size landforms, which the noise works in. */
   private readonly broad: number;
@@ -46,6 +49,7 @@ export class Terrain {
       h: t.height,
       r: t.radius,
     }));
+    this.cuts = (params.cuts ?? []).map((c) => new Cut(c, params.radius));
     this.hasSea = params.seaLevel !== undefined;
     this.broad = params.radius / params.squash;
   }
@@ -63,7 +67,32 @@ export class Terrain {
         h = s.h + (h - s.h) * t;
       }
     }
+    for (const c of this.cuts) h = c.ground(x, y, z, h);
     return h;
+  }
+
+  /** The land over a passage, as if only its banks had been built. */
+  land(cut: Cut, x: number, y: number, z: number, at: Along, spacing = 0.5): number {
+    return cut.land(this.raw(x, y, z, spacing), at);
+  }
+
+  /**
+   * Shade and crystal glow at a point inside a passage. `open` is 1 in the open; from 0.5
+   * up it carries direct sun, below that only daylight coming in at the ends.
+   */
+  shade(x: number, y: number, z: number, h: number, out: { open: number; glow: number }): void {
+    out.open = 1;
+    out.glow = 0;
+    for (const c of this.cuts) {
+      const at = c.near(x, y, z);
+      if (!at) continue;
+      UP[0] = x;
+      UP[1] = y;
+      UP[2] = z;
+      out.open = c.light(at, h, this.p.sun, UP);
+      if (out.open < 0.5) out.glow = c.glow(at, h - at.floor);
+      return;
+    }
   }
 
   raw(x: number, y: number, z: number, spacing = 0.5): number {
@@ -222,10 +251,38 @@ export class Terrain {
       else if (i === 1) out.g = c;
       else out.b = c;
     }
+    for (const c of this.cuts) this.beds(c, x, y, z, out);
     out.rock = rock;
     out.snow = snow;
     out.plants = plants;
     out.sand = saturate(sand) * (1 - rock) * (1 - snow);
+  }
+
+  /** Bands of older and younger rock where a passage lays them bare. */
+  private beds(cut: Cut, x: number, y: number, z: number, out: SurfaceSample): void {
+    const at = cut.near(x, y, z);
+    if (!at || at.depth < 20 || Math.abs(at.side) > cut.p.half * 1.5 + cut.p.wall) return;
+    const rise = (out.height - at.floor) / at.depth;
+    if (rise > 1.02) return;
+    const R = this.p.radius;
+    const wave = noise3((x * R) / 900, (y * R) / 900, (z * R) / 900) * 9;
+    const m = out.height + wave;
+    const band = noise3(m / 23, 4.7, this.oy) * 0.75 + noise3(m / 7.5, 1.3, this.ox) * 0.4;
+    const bare = smoothstep(0.02, 0.14, rise) * (1 - smoothstep(0.94, 1.02, rise));
+    const k = 1 + band * 0.62 * bare;
+    const warm = 1 + noise3(m / 41, 9.1, this.oz) * 0.22 * bare;
+    out.r *= k * warm;
+    out.g *= k;
+    out.b *= k / warm;
+    if (!cut.p.ice) return;
+    // Under the stained crust of an ice moon it is clean and blue, with dirty seams.
+    const clean =
+      smoothstep(0.02, 0.2, rise) *
+      (1 - smoothstep(0.86, 1, rise)) *
+      (0.9 - Math.max(0, band) * 0.7);
+    out.r += (0.3 - out.r) * clean;
+    out.g += (0.45 - out.g) * clean;
+    out.b += (0.58 - out.b) * clean;
   }
 
   /** Cloud-top colour for gas giants: warped latitude bands with storms. */

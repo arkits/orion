@@ -15,10 +15,12 @@ import {
 import { asset, fetchGzip } from '../core/fetch.ts';
 import type { Body } from '../galaxy/types.ts';
 import { Air, cloudUniforms } from '../render/air.ts';
+import { carveCourse, type Along, type Cut } from './course.ts';
 import { chunkIndices, faceToDir, type ChunkData } from './chunk.ts';
 import { Heightmap } from './heightmap.ts';
 import { DETAIL_PERIOD, terrainMaterial, type TerrainTextures } from './material.ts';
 import type { WorkerPool } from './pool.ts';
+import { roofPieces, type RoofData } from './roof.ts';
 import { Terrain } from './terrain.ts';
 
 const heightmaps = new Map<string, Promise<ArrayBuffer>>();
@@ -127,6 +129,18 @@ export class Planet {
         height: Math.max(raw.hasSea ? 6 : -1e9, raw.raw(...s.dir, 40)),
       }));
     }
+    if (body.courses.length && !body.terrain.cuts) {
+      const raw = new Terrain({ ...body.terrain, sites: [] }, this.map);
+      const toSun = body.position
+        .clone()
+        .negate()
+        .normalize()
+        .applyQuaternion(body.rotation.clone().invert());
+      body.terrain.sun = [toSun.x, toSun.y, toSun.z];
+      body.terrain.cuts = body.courses.map((c) =>
+        carveCourse(c, body.radius, (x, y, z) => raw.raw(x, y, z, 40), raw.hasSea),
+      );
+    }
     this.terrain = new Terrain(body.terrain, this.map);
     this.air = body.atmosphere ? new Air(assets.renderer, body.radius, body.atmosphere) : null;
     if (body.clouds)
@@ -178,9 +192,58 @@ export class Planet {
 
   /** Terrain height in metres above the reference radius for a system-space position. */
   heightAt(system: Vector3): number {
-    const p = this.toLocal(system, this.scratch).normalize();
+    const p = this.toLocal(system, this.scratch);
+    const up = p.length() - this.body.radius;
+    p.normalize();
+    const roof = this.roofAt(p, up);
+    if (roof && up > (roof.under + roof.top) / 2) return roof.top;
     const h = this.terrain.height(p.x, p.y, p.z);
     return this.terrain.hasSea && h < 0 ? 0 : h;
+  }
+
+  /** Metres above the reference radius of the rock overhead, or Infinity under open sky. */
+  ceilingAt(system: Vector3): number {
+    const p = this.toLocal(system, this.scratch);
+    const up = p.length() - this.body.radius;
+    const roof = this.roofAt(p.normalize(), up);
+    return roof && up <= (roof.under + roof.top) / 2 ? roof.under : Infinity;
+  }
+
+  /** Where a place lies in a passage, if it is over or in one. */
+  along(system: Vector3): { cut: Cut; at: Along } | null {
+    const p = this.toLocal(system, this.scratch).normalize();
+    for (const cut of this.terrain.cuts) {
+      const at = cut.near(p.x, p.y, p.z);
+      if (at) return { cut, at };
+    }
+    return null;
+  }
+
+  /** Daylight at a place: `open` as in `Terrain.shade`, with the glow of crystals. */
+  shadeAt(system: Vector3): { open: number; glow: number } {
+    const p = this.toLocal(system, this.scratch);
+    const up = p.length() - this.body.radius;
+    p.normalize();
+    const roof = this.roofAt(p, up);
+    if (roof && up > roof.top - 4) return { open: 1, glow: 0 };
+    this.terrain.shade(p.x, p.y, p.z, up, this.shadeOut);
+    return this.shadeOut;
+  }
+  private readonly shadeOut = { open: 1, glow: 0 };
+
+  private roofAt(p: Vector3, up: number): { under: number; top: number } | null {
+    for (const cut of this.terrain.cuts) {
+      if (!cut.p.roofs.length) continue;
+      const at = cut.near(p.x, p.y, p.z);
+      if (!at) continue;
+      // Far above it makes no difference what the roof is made of.
+      if (up > at.floor + at.depth + 4000) return null;
+      if (cut.under(at.u, at.side) <= 0) return null;
+      const top = this.terrain.land(cut, p.x, p.y, p.z, at);
+      const under = Math.min(at.floor + cut.vault(p.x, p.y, p.z, at.side, at.depth), top - 5);
+      return { under, top };
+    }
+    return null;
   }
   private readonly scratch = new Vector3();
 
@@ -235,6 +298,61 @@ export class Planet {
       this.request(node, frame);
     }
     if (this.tick % 90 === 0) for (const root of this.roots) this.prune(root);
+    if (this.tick % 20 === 1) this.updateRoofs(cam);
+  }
+
+  private readonly roofs = new Map<string, Mesh<BufferGeometry, ShaderMaterial> | null>();
+
+  /** Fetches the roofs of caves within sight, and lets go of those far behind. */
+  private updateRoofs(cam: Vector3): void {
+    const { cuts } = this.terrain;
+    for (let c = 0; c < cuts.length; c++) {
+      const cut = cuts[c]!;
+      for (let r = 0; r < cut.p.roofs.length; r++) {
+        const [a, b] = cut.p.roofs[r]!;
+        cut.place((a + b) / 2, 0, this.roofDir);
+        const { x, y, z } = this.roofDir;
+        const R = this.body.radius + cut.p.floor[Math.floor((a + b) / 2)]!;
+        const away = Math.hypot(x * R - cam.x, y * R - cam.y, z * R - cam.z);
+        const key = `${c}/${r}`;
+        if (away < 24000 && !this.roofs.has(key)) {
+          this.roofs.set(key, null);
+          for (let i = roofPieces(this.terrain, c, r) - 1; i >= 0; i--) {
+            const own = `${key}/${i}`;
+            void this.assets.pool
+              .run<RoofData | null>({ type: 'roof', world: this.world, cut: c, roof: r, piece: i })
+              .then((data) => {
+                if (data && !this.disposed && this.roofs.has(key))
+                  this.roofs.set(own, this.attachRoof(data));
+              });
+          }
+        } else if (away > 40000 && this.roofs.has(key))
+          for (const [k, mesh] of this.roofs)
+            if (k === key || k.startsWith(`${key}/`)) {
+              mesh?.removeFromParent();
+              mesh?.geometry.dispose();
+              this.roofs.delete(k);
+            }
+      }
+    }
+  }
+  private readonly roofDir = { x: 0, y: 0, z: 0 };
+
+  private attachRoof(data: RoofData): Mesh<BufferGeometry, ShaderMaterial> {
+    const g = new BufferGeometry();
+    g.setIndex(new BufferAttribute(data.index, 1));
+    g.setAttribute('position', new BufferAttribute(data.position, 3));
+    g.setAttribute('aNormal', new BufferAttribute(data.normal, 4, true));
+    g.setAttribute('aColor', new BufferAttribute(data.color, 4, true));
+    g.setAttribute('aCover', new BufferAttribute(data.cover, 4, true));
+    g.setAttribute('aExtra', new BufferAttribute(data.extra, 2));
+    g.boundingSphere = new Sphere(new Vector3(), data.radius);
+    const mesh = new Mesh(g, this.material!);
+    mesh.position.set(...data.center);
+    mesh.receiveShadow = true;
+    this.place(mesh, () => 0);
+    this.group.add(mesh);
+    return mesh;
   }
 
   private visit(
@@ -335,21 +453,29 @@ export class Planet {
     node.sea = this.terrain.hasSea && data.top < SEA_DEPTH && node.spacing < 600;
     node.mesh = mesh;
     node.born = time;
-    const wrap = (v: number) => ((v % DETAIL_PERIOD) + DETAIL_PERIOD) % DETAIL_PERIOD;
-    const offset = new Vector3(wrap(cx), wrap(cy), wrap(cz));
-    const center = new Vector3(cx, cy, cz);
     let shownAt = -1;
+    this.place(mesh, () => {
+      if (shownAt < 0) shownAt = performance.now();
+      return node.level === 0
+        ? 0
+        : Math.max(0, 1 - (performance.now() - shownAt) / (MORPH_TIME * 1000));
+    });
+    this.group.add(mesh);
+  }
+
+  /** Tells the shared material where on the globe each mesh sits, just before it is drawn. */
+  private place(mesh: Mesh<BufferGeometry, ShaderMaterial>, morph: () => number): void {
+    const center = mesh.position.clone();
+    const wrap = (v: number) => ((v % DETAIL_PERIOD) + DETAIL_PERIOD) % DETAIL_PERIOD;
+    const offset = new Vector3(wrap(center.x), wrap(center.y), wrap(center.z));
     mesh.onBeforeRender = (_r, _s, _c, _g, material) => {
       const m = material as ShaderMaterial;
       if (!m.uniforms?.uCenter) return;
-      if (shownAt < 0) shownAt = performance.now();
       (m.uniforms.uCenter.value as Vector3).copy(center);
       (m.uniforms.uDetailOffset!.value as Vector3).copy(offset);
-      m.uniforms.uMorph!.value =
-        node.level === 0 ? 0 : Math.max(0, 1 - (performance.now() - shownAt) / (MORPH_TIME * 1000));
+      m.uniforms.uMorph!.value = morph();
       m.uniformsNeedUpdate = true;
     };
-    this.group.add(mesh);
   }
 
   private prune(node: Node): void {
@@ -377,6 +503,8 @@ export class Planet {
     this.disposed = true;
     for (const root of this.roots) this.free(root);
     this.roots.length = 0;
+    for (const mesh of this.roofs.values()) mesh?.geometry.dispose();
+    this.roofs.clear();
     this.material?.dispose();
     this.air?.dispose();
     this.assets.pool.broadcast({ type: 'drop', world: this.world });

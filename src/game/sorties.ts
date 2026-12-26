@@ -1,13 +1,15 @@
-import { Vector3 } from 'three';
-import type { AsteroidField } from '../galaxy/types.ts';
+import { Quaternion, Vector3 } from 'three';
+import type { AsteroidField, StarSystem } from '../galaxy/types.ts';
 import { lookAlong, type Npc } from './combat.ts';
 import { COMMODITIES, type CommodityId, type ShipId } from './data.ts';
 import type { Game } from './game.ts';
+import type { Courses } from './courses.ts';
+import { MEDAL_NAMES, medalTime } from './records.ts';
 import { RingRun, formatClock } from './rings.ts';
 import { holdFree } from './save.ts';
 import type { Beacon, Task } from './signals.ts';
 
-export type SortieId = 'dogfight' | 'rings' | 'dig';
+export type SortieId = 'dogfight' | 'canyon' | 'cave' | 'rings' | 'dig';
 export type Rank = 'S' | 'A' | 'B' | 'C' | 'D';
 
 export interface SortieSpec {
@@ -28,6 +30,24 @@ export const SORTIES: Record<SortieId, SortieSpec> = {
       'Three waves of raiders among the rocks. A wingman joins for the second, and an ace with missiles leads the third.',
     length: '4 min',
     ship: 'alnitak',
+  },
+  canyon: {
+    id: 'canyon',
+    name: 'Canyon run',
+    place: 'Noctis Labyrinthus, Mars',
+    brief:
+      'Twenty-seven kilometres between red walls. Your best run comes back as a ghost to race against.',
+    length: '1 min',
+    ship: 'mintaka',
+  },
+  cave: {
+    id: 'cave',
+    name: 'Cave run',
+    place: 'Marius Hills, Moon',
+    brief:
+      'An old lava tube, lit by crystals and by holes where the roof fell in. Mind what hangs from the ceiling.',
+    length: '1 min',
+    ship: 'mintaka',
   },
   rings: {
     id: 'rings',
@@ -106,6 +126,8 @@ export abstract class Sortie {
     readonly ship: ShipId,
   ) {}
 
+  /** Changes the system before any of it is loaded. */
+  prepare(_system: StarSystem): void {}
   /** Puts everything in place while the screen is dark. */
   abstract setup(): Promise<void>;
   abstract update(dt: number): void;
@@ -341,6 +363,89 @@ class Dogfight extends Sortie {
   }
 }
 
+/** One of the canyon or cave runs, always flown in good light. */
+class Run extends Sortie {
+  readonly marks = [10000, 8000, 6250, 4500] as const;
+  private view!: ReturnType<Courses['open']>;
+
+  private get course(): string {
+    return this.spec.id === 'cave' ? 'sol/moon/c-marius' : 'sol/mars/c-noctis';
+  }
+
+  private find(system: StarSystem) {
+    for (const body of system.bodies) {
+      const course = body.courses.find((c) => c.id === this.course);
+      if (course) return { body, course };
+    }
+    throw new Error(`no course ${this.course}`);
+  }
+
+  /** Turns the planet until the sun stands well up over the course. */
+  override prepare(system: StarSystem): void {
+    const { body, course } = this.find(system);
+    const sun = system.stars[0]!.position.clone().sub(body.position).normalize();
+    const side = new Vector3(0, 1, 0).cross(sun).normalize();
+    const want = sun.multiplyScalar(0.6).addScaledVector(side, 0.8).normalize();
+    const now = new Vector3(...course.dir).applyQuaternion(body.rotation).normalize();
+    body.rotation.premultiply(new Quaternion().setFromUnitVectors(now, want));
+  }
+
+  async setup(): Promise<void> {
+    const { g } = this;
+    const { body, course } = this.find(g.system);
+    this.view = g.courses.open(course, body, await g.world.require(body));
+    g.courses.line(this.view);
+  }
+
+  update(dt: number): void {
+    if (this.result) return;
+    const { view, task } = this;
+    this.time += dt;
+    const { title, text, clock, tally } = view.task;
+    task.title = title;
+    task.text = view.going
+      ? text
+      : 'The clock starts at the first gate. Hold {boost} on the straights.';
+    if (clock) task.clock = clock;
+    else delete task.clock;
+    if (tally) task.tally = tally;
+    else delete task.tally;
+    if (view.result) this.finish(true);
+  }
+
+  override beacons(): Beacon[] {
+    return this.g.courses.beacons;
+  }
+
+  score(won: boolean) {
+    const r = this.view.result;
+    if (!won || !r)
+      return {
+        title: 'Wrecked',
+        score: 0,
+        lines: [
+          ['Gates', `${this.view.run.hits} of ${this.view.run.gates.length}`],
+          ['Gold time', formatClock(this.view.par)],
+        ] as Result['lines'],
+      };
+    this.g.comms.say('raceWin', 'Course control', this.g.time, { urgent: true, gap: 0 });
+    return {
+      title: r.medal ? `${MEDAL_NAMES[r.medal]} medal` : 'Course finished',
+      score: (10000 * r.par) / Math.max(r.time, 1),
+      lines: [
+        ['Time', formatClock(r.time)],
+        ['Gates', `${r.hits} of ${r.gates}`],
+        r.medal === 3
+          ? ['Gold time', formatClock(r.par)]
+          : [
+              `${MEDAL_NAMES[r.medal + 1]} time`,
+              formatClock(medalTime((r.medal + 1) as 1 | 2 | 3, r.par)),
+            ],
+      ] as Result['lines'],
+    };
+  }
+}
+
 class Rings extends Sortie {
   readonly marks = [4300, 3700, 3000, 2000] as const;
   private run!: RingRun;
@@ -499,6 +604,6 @@ class Dig extends Sortie {
 }
 
 export function makeSortie(g: Game, id: SortieId, ship: ShipId): Sortie {
-  const Kind = { dogfight: Dogfight, rings: Rings, dig: Dig }[id];
+  const Kind = { dogfight: Dogfight, canyon: Run, cave: Run, rings: Rings, dig: Dig }[id];
   return new Kind(g, SORTIES[id], ship);
 }

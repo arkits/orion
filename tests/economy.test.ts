@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Catalog, SOL_ID } from '../src/galaxy/catalog.ts';
 import { buildSystem } from '../src/galaxy/system.ts';
 import { COMMODITIES } from '../src/game/data.ts';
+import { CREW_MAX, WING_MAX, candidates } from '../src/game/crew.ts';
 import { market, missionBoard, portsOf, pushMarket, type Pressure } from '../src/game/economy.ts';
 
 const bin = gunzipSync(readFileSync('public/data/stars.bin'));
@@ -66,5 +67,58 @@ describe('contracts', () => {
 
   it('shows the same board to everyone in the same window', () => {
     expect(missionBoard(system, ports[0]!, NOW)).toEqual(missionBoard(system, ports[0]!, NOW + 5));
+  });
+});
+
+describe('longer contracts', () => {
+  const boards = Array.from({ length: 30 }, (_, i) =>
+    ports.map((port) => ({ port, jobs: missionBoard(system, port, NOW + i * 7200) })),
+  ).flat();
+  const stations = new Set(system.stations.map((s) => s.id));
+  const of = (kind: string) =>
+    boards.flatMap(({ port, jobs }) =>
+      jobs.filter((j) => j.kind === kind).map((job) => ({ port, job })),
+    );
+
+  it('all turn up', () => {
+    for (const kind of ['smuggle', 'convoy', 'recover']) expect(of(kind).length).toBeGreaterThan(9);
+  });
+
+  it('send convoys from one station to another', () => {
+    for (const { port, job } of of('convoy')) {
+      expect(stations.has(port.id)).toBe(true);
+      expect(stations.has(job.target)).toBe(true);
+      expect(job.target).not.toBe(port.id);
+      expect(job.origin).toBe(port.id);
+    }
+  });
+
+  it('never ask for crates to be smuggled to where they are', () => {
+    for (const { port, job } of of('smuggle')) {
+      expect(job.target).not.toBe(port.id);
+      expect(job.units).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('pilots for hire', () => {
+  it('are three different people who stay for the hour', () => {
+    for (const port of ports) {
+      const list = candidates(port, NOW);
+      expect(candidates(port, NOW + 1)).toEqual(list);
+      expect(new Set(list.map((c) => c.id)).size).toBe(3);
+      expect(new Set(list.map((c) => c.line)).size).toBe(3);
+      for (const c of list) {
+        expect(c.skill).toBeGreaterThanOrEqual(0.2);
+        expect(c.skill).toBeLessThanOrEqual(0.85);
+        expect(c.cut).toBeGreaterThan(0.05);
+        expect(c.cut).toBeLessThan(0.3);
+        expect(c.fee).toBeGreaterThan(900);
+      }
+      // One of them is within reach of a pilot who has just started.
+      expect(Math.min(...list.map((c) => c.fee))).toBeLessThan(6500);
+    }
+    expect(candidates(ports[0]!, NOW + 3600)).not.toEqual(candidates(ports[0]!, NOW));
+    expect(WING_MAX).toBeLessThan(CREW_MAX);
   });
 });

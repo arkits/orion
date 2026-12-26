@@ -251,8 +251,8 @@ function Death({ game }: { game: Game }) {
     <main className="death">
       <h1>{game.deathNote}</h1>
       <p>
-        The insurer prints you a new {game.spec.name} for {formatCredits(game.excess)} cr. Cargo and
-        sealed freight are gone.
+        The insurer prints you a new {game.spec.name} for {formatCredits(game.excess)} cr. Cargo,
+        sealed freight and any convoy you were guarding are gone.
       </p>
       <button
         type="button"

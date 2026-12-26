@@ -3,7 +3,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng.ts';
 import { makeTerrain } from '../src/galaxy/bodies.ts';
-import { latLon } from '../src/galaxy/system.ts';
+import { latLon } from '../src/galaxy/latlon.ts';
 import { N, buildChunk, chunkIndices, dirToFace, faceToDir } from '../src/planet/chunk.ts';
 import { Heightmap } from '../src/planet/heightmap.ts';
 import { Terrain } from '../src/planet/terrain.ts';

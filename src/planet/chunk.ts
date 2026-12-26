@@ -131,6 +131,7 @@ const gz = new Float64Array(GRID * GRID);
 const gh = new Float64Array(GRID * GRID);
 const ghClamped = new Float64Array(GRID * GRID);
 const dir = { x: 0, y: 0, z: 0 };
+const shade = { open: 1, glow: 0 };
 const cover: SurfaceSample = { height: 0, r: 0, g: 0, b: 0, rock: 0, snow: 0, plants: 0, sand: 0 };
 
 export function buildChunk(
@@ -219,10 +220,12 @@ export function buildChunk(
       color[v * 4] = Math.sqrt(Math.min(1, Math.max(0, cover.r))) * 255;
       color[v * 4 + 1] = Math.sqrt(Math.min(1, Math.max(0, cover.g))) * 255;
       color[v * 4 + 2] = Math.sqrt(Math.min(1, Math.max(0, cover.b))) * 255;
-      color[v * 4 + 3] = 255;
+      terrain.shade(px * pl, py * pl, pz * pl, h, shade);
+      color[v * 4 + 3] = shade.open * 255;
       coverOut[v * 4] = cover.rock * 255;
       coverOut[v * 4 + 1] = cover.snow * 255;
-      coverOut[v * 4 + 2] = cover.plants * 255;
+      // Nothing grows in a cave, so there this holds the light of the crystals.
+      coverOut[v * 4 + 2] = (shade.open < 0.5 ? shade.glow : cover.plants) * 255;
       coverOut[v * 4 + 3] = cover.sand * 255;
       extra[v * 2] = h;
       const own = ghClamped[k]!;

@@ -8,12 +8,14 @@ on the way. Then you pick another star of the real Milky Way and go there.
 
 ![Main menu](docs/images/menu.jpg)
 
-|                                         |                                       |
-| --------------------------------------- | ------------------------------------- |
-| ![Landing pad](docs/images/landing.jpg) | ![Mining](docs/images/mining.jpg)     |
-| ![Jump](docs/images/jump.jpg)           | ![Galaxy map](docs/images/galaxy.jpg) |
-| ![Lava world](docs/images/lava.jpg)     | ![Boost](docs/images/boost.jpg)       |
-| ![Dogfight](docs/images/dogfight.jpg)   | ![Traffic](docs/images/traffic.jpg)   |
+|                                         |                                        |
+| --------------------------------------- | -------------------------------------- |
+| ![Landing pad](docs/images/landing.jpg) | ![Mining](docs/images/mining.jpg)      |
+| ![Jump](docs/images/jump.jpg)           | ![Galaxy map](docs/images/galaxy.jpg)  |
+| ![Lava world](docs/images/lava.jpg)     | ![Boost](docs/images/boost.jpg)        |
+| ![Dogfight](docs/images/dogfight.jpg)   | ![Traffic](docs/images/traffic.jpg)    |
+| ![Canyon run](docs/images/canyon.jpg)   | ![Cave run](docs/images/cave.jpg)      |
+| ![Wingmen](docs/images/wing.jpg)        | ![Patrol stop](docs/images/patrol.jpg) |
 
 ## What is in it
 
@@ -25,7 +27,14 @@ on the way. Then you pick another star of the real Milky Way and go there.
 - **Three ships** with walkable interiors: Mintaka (scout), Alnitak (fighter)
   and Alnilam (hauler). A suited pilot flies them, and deck crews work the pads.
 - **Missions** from the main menu, on borrowed ships: a dogfight in the rings of
-  Saturn, a ring run low over the Moon, and a mining shift against the clock.
+  Saturn, a canyon run, a cave run, a ring run low over the Moon, and a mining
+  shift against the clock.
+- **Canyon and cave runs** on Mars, Earth, the Moon, Enceladus and Europa, and on
+  some worlds of other stars. Your best run in each ship comes back as a ghost.
+- **Wingmen** for hire at every port. Two fly with you, take orders and keep a
+  share of the bounties. They get better with every kill.
+- **Longer jobs** with choices: smuggle crates past a patrol, bring a convoy
+  through an ambush, or fetch a flight recorder that somebody else wants.
 - **Traffic.** Shuttles and prospectors dock and leave, patrols circle stations,
   freighters haul, miners work the fields.
 - **Signals** on the way: distress calls, wrecks, rich rocks, wanted raiders and
@@ -34,7 +43,7 @@ on the way. Then you pick another star of the real Milky Way and go there.
 - **Combat** against raiders, with cannons, missiles, decoys, shields and salvage.
 - **Mining** by ship laser in asteroid fields, or on foot at outcrops. A scan marks
   the ore, and a tractor beam brings in what breaks off.
-- **Trading** between stations and settlements, plus four kinds of contract.
+- **Trading** between stations and settlements, plus seven kinds of contract.
 - **Music** written for the game and rendered by `tools/music`. The main menu is
   a step sequencer that runs in time with it.
 - **Sound effects and a ship voice** generated with ElevenLabs.
@@ -95,7 +104,9 @@ work too, in flight and in the menus; Settings shows the button for each action.
 | Left mouse      | Fire                             | Mining tool      |
 | `G` / `Z`       | Missile / decoy                  |                  |
 | `1` / `2`       | Guns or mining laser / scan      |                  |
-| `U`             | Answer a signal                  |                  |
+| `3` / `4`       | Wing: attack / stay close        |                  |
+| `1` `2` `3`     | Pick an answer when asked        |                  |
+| `U`             | Answer a signal, restart a run   |                  |
 | `T` / `H`       | Target ahead / nearest hostile   |                  |
 | `F`             | Use, when landed                 | Use              |
 | `Y`             | Leave the seat                   |                  |

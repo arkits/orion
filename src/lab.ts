@@ -1,7 +1,8 @@
 /** Development view: puts a camera anywhere in any system. Not part of the game build. */
 import { Vector3, Matrix4 } from 'three';
 import { Catalog } from './galaxy/catalog.ts';
-import { buildSystem, latLon } from './galaxy/system.ts';
+import { latLon } from './galaxy/latlon.ts';
+import { buildSystem } from './galaxy/system.ts';
 import { World } from './game/world.ts';
 import { WorkerPool } from './planet/pool.ts';
 import { Pipeline } from './render/pipeline.ts';

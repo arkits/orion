@@ -40,6 +40,7 @@ varying vec3 vUp;
 varying vec3 vDetail;
 varying vec3 vColor;
 varying vec4 vCover;
+varying float vOpen;
 varying float vHeight;
 varying vec3 vView;
 void main() {
@@ -50,6 +51,7 @@ void main() {
   vDetail = transformed + uDetailOffset;
   vColor = aColor.rgb * aColor.rgb;
   vCover = aCover;
+  vOpen = aColor.a;
   vHeight = aExtra.x;
   vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
   vView = -mvPosition.xyz;
@@ -90,6 +92,7 @@ uniform vec3 uSunLight;
 uniform vec3 uFill;
 uniform vec3 uWater;
 uniform vec3 uRockTint;
+uniform vec3 uCaveGlow;
 uniform float uClock;
 uniform float uGlow;
 uniform vec4 uPhotoColor;
@@ -99,6 +102,7 @@ varying vec3 vUp;
 varying vec3 vDetail;
 varying vec3 vColor;
 varying vec4 vCover;
+varying float vOpen;
 varying float vHeight;
 varying vec3 vView;
 
@@ -148,7 +152,9 @@ void main() {
   vec3 albedo = vColor;
   float rock = vCover.x;
   float snow = vCover.y;
-  float plants = vCover.z;
+  // Under rock the third channel holds crystal light instead.
+  float cave = 1.0 - smoothstep(0.34, 0.5, vOpen);
+  float plants = vCover.z * (1.0 - cave);
   float sand = vCover.w;
   float rough = 0.95;
   float f0 = 0.035;
@@ -290,6 +296,11 @@ void main() {
   }
   #endif
 
+  // Shade inside canyons, and caves lit only from their mouths and by what grows there.
+  sun *= clamp(vOpen * 2.0 - 1.0, 0.0, 1.0);
+  ambient *= mix(min(1.0, vOpen * 2.0), 1.0, 0.03) * mix(0.62, 1.0, smoothstep(0.5, 1.0, vOpen));
+  ambient += uCaveGlow * cave * (vCover.z * vCover.z + 0.05);
+
   float a = rough * rough;
   float nvw = clamp(dot(nv, view), 0.02, 1.0);
   vec3 lit = vec3(0.0);
@@ -369,6 +380,14 @@ export interface TerrainMaterialInput {
   nightMap: Texture | null;
 }
 
+/** Bare rock. Ice moons are clean ice once the stained crust is gone. */
+const rockTint = (body: Body) => {
+  const tint = new Vector3(...body.terrain.palette.rock);
+  if (body.courses.some((c) => c.ice)) tint.lerp(new Vector3(0.3, 0.44, 0.56), 0.75);
+  return tint;
+};
+const caveGlow = (body: Body) => body.courses.find((c) => c.glow)?.glow;
+
 export function terrainMaterial(input: TerrainMaterialInput): ShaderMaterial {
   const { body, textures } = input;
   const gas = !body.landable;
@@ -397,7 +416,8 @@ export function terrainMaterial(input: TerrainMaterialInput): ShaderMaterial {
     uSunLight: { value: new Vector3(1, 1, 1) },
     uFill: { value: new Vector3() },
     uWater: { value: new Vector3(...body.terrain.palette.water) },
-    uRockTint: { value: new Vector3(...body.terrain.palette.rock) },
+    uRockTint: { value: rockTint(body) },
+    uCaveGlow: { value: new Vector3(...(caveGlow(body) ?? [0, 0, 0])) },
     uClock: { value: 0 },
     uGlow: { value: 1 },
     uBodyToView: { value: new Matrix3() },

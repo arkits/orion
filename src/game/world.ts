@@ -15,7 +15,7 @@ import {
   type PerspectiveCamera,
   type RingGeometry,
 } from 'three';
-import { clamp, lerp, smoothstep } from '../core/math.ts';
+import { clamp, damp, lerp, smoothstep } from '../core/math.ts';
 import type { Catalog } from '../galaxy/catalog.ts';
 import { GAME_AU, SCALE } from '../galaxy/scale.ts';
 import type { Body, StarSystem } from '../galaxy/types.ts';
@@ -54,6 +54,8 @@ export class World {
   time = 0;
   /** 1 while the camera is in a hangar, where the sky does not reach. */
   indoors = 0;
+  /** Daylight reaching the ship: 1 in the open, less down in a canyon, none in a cave. */
+  readonly open = { sun: 1, sky: 1, glow: 0 };
   /** Fades the sky out, for jumps. */
   dim = 1;
   /** Nearest body and the camera's height above its ground. */
@@ -162,6 +164,24 @@ export class World {
       .divideScalar(Math.max(out.x, out.y, out.z))
       .lerp(new Vector3(1, 1, 1), 0.45)
       .multiplyScalar(level);
+  }
+
+  /** Works out how much light finds its way to a place between rock walls. */
+  shelter(at: Vector3, dt: number): void {
+    const { open, nearest } = this;
+    let sun = 1;
+    let sky = 1;
+    let glow = 0;
+    if (nearest?.planet?.terrain.cuts.length && nearest.altitude < 3000) {
+      const s = nearest.planet.shadeAt(at);
+      sun = clamp(s.open * 2 - 1, 0, 1);
+      sky = Math.min(1, s.open * 2) * (0.7 + 0.3 * sun);
+      glow = s.glow;
+    }
+    const k = dt ? damp(6, dt) : 0;
+    open.sun += (sun - open.sun) * k;
+    open.sky += (sky - open.sky) * k;
+    open.glow += (glow - open.glow) * k;
   }
 
   planetOf(body: Body): Planet | null {
@@ -403,7 +423,7 @@ export class World {
     }
     const peak = Math.max(l.color.x, l.color.y, l.color.z, 1e-4);
     this.sun.color.setRGB(l.color.x / peak, l.color.y / peak, l.color.z / peak);
-    this.sun.intensity = peak;
+    this.sun.intensity = peak * this.open.sun;
     this.sun.target.position.set(0, 0, 0);
     this.sun.position.copy(l.dir).multiplyScalar(300);
     this.fill.position.copy(up ?? this.scratch2.set(0, 1, 0));
@@ -415,11 +435,22 @@ export class World {
       shine.y + base * 0.7,
       shine.z + base * 0.75,
     );
-    const { indoors } = this;
+    const { open } = this;
+    const indoors = Math.max(this.indoors, 1 - open.sky);
+    if (open.sky < 0.5 && nearest) {
+      // Down here the crystals are the sky.
+      const [r, g, b] = nearest.courses.find((c) => c.glow)?.glow ?? [0.4, 0.4, 0.4];
+      const k = (1.6 + open.glow * 13) / 0.1;
+      const pale = (r + g + b) * 0.2;
+      const dark = 1 - open.sky * 2;
+      const deep = new Color((r + pale) * k * 0.7, (g + pale) * k * 0.7, (b + pale) * k * 0.7);
+      this.fill.color.lerp(deep, dark);
+      this.fill.groundColor.lerp(deep.multiplyScalar(0.6), dark);
+    }
     this.fill.intensity = 1 - indoors * 0.9;
     this.pipeline.scene.environmentIntensity = 14 * (1 - indoors * 0.95);
     // Set the camera like a photographer would: sunlit scenes stop down, night opens up.
-    const lit = Math.max(peak * 0.9, skyPeak) * (1 - indoors * 0.82);
+    const lit = Math.max(peak * 0.9 * (0.25 + 0.75 * open.sun), skyPeak) * (1 - indoors * 0.82);
     const look = this.pipeline.look;
     look.exposureMax = clamp(6.6 / (lit + 1.6), 0.24, 2.6) * look.push;
     look.exposureMin = look.exposureMax * 0.22;

@@ -1046,7 +1046,7 @@ export class StarMap {
     const f = h / 2 / Math.tan((this.camera.fov * Math.PI) / 360);
     this.boxes = [];
     const local = this.system.star.id === this.game.system.star.id;
-    const rank = { star: 0, body: 1, station: 2, settlement: 3, field: 2 };
+    const rank = { star: 0, body: 1, station: 2, settlement: 3, field: 2, course: 4 };
     const items = this.navs
       .map((n) => ({ n, q: this.project(n.at) }))
       .filter((i) => i.q && i.q.x > -50 && i.q.x < w + 50 && i.q.y > -50 && i.q.y < h + 50)
@@ -1070,7 +1070,7 @@ export class StarMap {
         const gap = n.at.distanceTo(parent.position);
         if (((gap / zoom) * f) / q.d < 26) continue;
       }
-      if (n.kind === 'settlement' && n.body) {
+      if ((n.kind === 'settlement' || n.kind === 'course') && n.body) {
         const out = n.at.clone().sub(n.body.position).normalize();
         const eye = this.camera.position
           .clone()
@@ -1089,11 +1089,13 @@ export class StarMap {
             ? C.amber
             : n.kind === 'field'
               ? '#c69f7a'
-              : C.bone;
+              : n.kind === 'course'
+                ? '#9fe08a'
+                : C.bone;
       const dot = Math.max(r, n.kind === 'body' ? (n.body!.parent ? 2.2 : 3.4) : 3.2);
       c.fillStyle = color;
       c.strokeStyle = color;
-      if (r < dot || n.kind === 'station' || n.kind === 'settlement' || n.kind === 'field') {
+      if (r < dot || (n.kind !== 'body' && n.kind !== 'star')) {
         c.beginPath();
         if (n.kind === 'station') {
           c.rect(q.x - 3.5, q.y - 3.5, 7, 7);
@@ -1103,6 +1105,14 @@ export class StarMap {
           c.lineTo(q.x + 4.5, q.y + 3.5);
           c.lineTo(q.x - 4.5, q.y + 3.5);
           c.fill();
+        } else if (n.kind === 'course') {
+          c.lineWidth = 1.8;
+          for (const dx of [-3, 2]) {
+            c.moveTo(q.x + dx - 1.5, q.y - 4.5);
+            c.lineTo(q.x + dx + 2.5, q.y);
+            c.lineTo(q.x + dx - 1.5, q.y + 4.5);
+          }
+          c.stroke();
         } else if (n.kind === 'field') {
           for (const [dx, dy] of [
             [-4, 2],

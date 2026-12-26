@@ -441,6 +441,7 @@ kbd {
 }
 .setting > button,
 .job button,
+.pilot button,
 .market button,
 .yard button,
 .lots button,
@@ -455,6 +456,7 @@ kbd {
 }
 .setting > button:hover:not(:disabled),
 .job button:not(.plain):hover,
+.pilot button:hover:not(:disabled),
 .market button:hover:not(:disabled),
 .yard button:hover:not(:disabled),
 .lots button:hover,
@@ -464,6 +466,7 @@ kbd {
   color: var(--ink);
 }
 .setting > button:disabled,
+.pilot button:disabled,
 .market button:disabled,
 .yard button:disabled {
   opacity: 0.4;
@@ -616,6 +619,59 @@ th {
 }
 .job.bounty h4 {
   color: var(--pink);
+}
+.job .work {
+  color: var(--amber);
+  font-size: 1rem;
+  margin-bottom: -0.35rem;
+}
+.pilot {
+  display: grid;
+  gap: 0.6rem;
+  padding: 1.1rem 0 1.1rem 1.2rem;
+  border-bottom: 1px solid var(--line);
+  border-left: 0.3rem solid var(--line);
+}
+.pilot.active {
+  border-left-color: var(--ice);
+}
+.pilot h4 {
+  font: 600 1.45rem / 1.08 var(--face);
+}
+.pilot > p {
+  color: var(--dim);
+}
+.pilot dl {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: 0.2rem 0.8rem;
+}
+.pilot dt {
+  color: var(--dim);
+}
+.pilot dd {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+.pilot .cells {
+  width: 11rem;
+}
+.pilot .on {
+  background: var(--ice) !important;
+}
+.pilot .row b {
+  color: var(--acid);
+  font-weight: 500;
+}
+.pilot .row span {
+  color: var(--dim);
+}
+.pilot button.danger:hover:not(:disabled) {
+  background: var(--red);
+}
+.pilot .row > :first-child {
+  margin-right: auto;
 }
 .job p,
 .yard p {
@@ -874,7 +930,7 @@ th {
 }
 .missionlist {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr));
   gap: 2.6vw;
   padding: 2.2rem 3.4vw 1.6rem;
 }

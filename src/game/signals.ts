@@ -21,6 +21,8 @@ export interface Beacon {
   at: Vector3;
   name: string;
   tone: 'go' | 'dim' | 'warn';
+  /** No text beside it while it is on screen. */
+  bare?: boolean;
 }
 
 type Kind = 'distress' | 'wreck' | 'rich' | 'wanted' | 'rings';
@@ -84,7 +86,7 @@ export class Signals {
 
   update(dt: number): void {
     const { g } = this;
-    if (g.sortie) return;
+    if (g.sortie || g.jobs.active) return;
     const c = g.craft;
     if (this.scene) {
       const gone = c.pos.distanceTo(this.scene.at) > 60000;
@@ -143,13 +145,13 @@ export class Signals {
     this.offer = null;
     this.start = offer.kind;
     const at = this.site();
-    g.hop(at, offer.title);
+    g.hop(at, offer.title, () => this.arrive());
     // The models are usually long there; if not, the fold is the time to get them.
     void g.models.loadRest().catch(() => undefined);
   }
 
   /** Clear space a few hundred kilometres off. */
-  private site(): Vector3 {
+  site(range = 4e5): Vector3 {
     const { g } = this;
     const c = g.craft;
     const dir = c.forward.multiplyScalar(0.8).add(around()).normalize();
@@ -158,7 +160,7 @@ export class Signals {
       const out = c.pos.clone().sub(near.body.position).normalize();
       dir.addScaledVector(out, Math.max(0, 0.5 - dir.dot(out)) * 1.6).normalize();
     }
-    const at = c.pos.clone().addScaledVector(dir, 4e5);
+    const at = c.pos.clone().addScaledVector(dir, range);
     for (const b of g.system.bodies) {
       const room = b.radius * 1.12 + 1.5e5;
       const rel = at.clone().sub(b.position);

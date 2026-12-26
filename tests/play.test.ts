@@ -84,6 +84,10 @@ describe('saves', () => {
     p.missions.push({ kind: 'haul', units: 3 } as (typeof p.missions)[number]);
     expect(cargoUsed(ship)).toBe(2);
     expect(holdFree(p)).toBe(space - 5);
+    p.missions.push({ kind: 'smuggle', units: 4 } as (typeof p.missions)[number]);
+    p.missions.push({ kind: 'convoy', units: 3 } as (typeof p.missions)[number]);
+    expect(holdFree(p)).toBe(space - 9);
+    p.missions.length = 1;
     ship.upgrades.hold = 1;
     expect(holdFree(p)).toBeGreaterThan(space - 5);
   });

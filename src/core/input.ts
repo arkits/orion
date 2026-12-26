@@ -22,6 +22,11 @@ export type Action =
   | 'tool'
   | 'scan'
   | 'respond'
+  | 'wingAttack'
+  | 'wingForm'
+  | 'answer1'
+  | 'answer2'
+  | 'answer3'
   | 'nextTarget'
   | 'nearestHostile'
   | 'camera'
@@ -59,6 +64,11 @@ export const DEFAULT_BINDINGS: Bindings = {
   tool: ['Digit1'],
   scan: ['Digit2'],
   respond: ['KeyU'],
+  wingAttack: ['Digit3'],
+  wingForm: ['Digit4'],
+  answer1: ['Digit1'],
+  answer2: ['Digit2'],
+  answer3: ['Digit3'],
   nextTarget: ['KeyT'],
   nearestHostile: ['KeyH'],
   camera: ['KeyB'],
@@ -95,6 +105,11 @@ export const ACTION_NAMES: Record<Action, string> = {
   tool: 'Guns or mining laser',
   scan: 'Scan for ore',
   respond: 'Answer a signal',
+  wingAttack: 'Wing: attack my target',
+  wingForm: 'Wing: form up or weapons free',
+  answer1: 'First answer',
+  answer2: 'Second answer',
+  answer3: 'Third answer',
   nextTarget: 'Target ahead',
   nearestHostile: 'Nearest hostile',
   camera: 'Cockpit or chase camera',
@@ -136,10 +151,10 @@ const PAD: readonly (readonly [number, readonly Action[]])[] = [
   [9, ['pause']],
   [10, ['stop']],
   [11, ['camera']],
-  [12, ['fold']],
+  [12, ['fold', 'answer2']],
   [13, ['autoland']],
-  [14, ['tool']],
-  [15, ['nearestHostile']],
+  [14, ['tool', 'answer1']],
+  [15, ['nearestHostile', 'answer3']],
 ];
 const PAD_SHIFT: readonly (readonly [number, readonly Action[]])[] = [
   [0, ['gear']],
@@ -151,6 +166,7 @@ const PAD_SHIFT: readonly (readonly [number, readonly Action[]])[] = [
   [7, ['fire']],
   [8, ['journal']],
   [9, ['pause']],
+  [10, ['wingAttack']],
   [11, ['freelook']],
   [12, ['altFire']],
   [13, ['scan']],
@@ -263,6 +279,12 @@ export class Input {
       this.enabled &&
       (this.bindings[action].some((c) => this.pressed.has(c)) || this.padPressed.has(action))
     );
+  }
+
+  /** Forgets this frame's presses, so nothing else acts on them. */
+  swallow(): void {
+    this.pressed.clear();
+    this.padPressed.clear();
   }
 
   axis(positive: Action, negative: Action): number {

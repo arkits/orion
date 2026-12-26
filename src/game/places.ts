@@ -25,6 +25,8 @@ export interface Ground {
   altitude: number;
   up: Vector3;
   normal: Vector3;
+  /** Metres up to the rock overhead in a cave, or Infinity. */
+  ceiling: number;
   kind: 'terrain' | 'hangar' | 'pad' | 'water';
   station: Station | null;
   settlement: Settlement | null;
@@ -192,6 +194,7 @@ export class Places {
       const up = new Vector3(0, 1, 0).applyQuaternion(bay.station.rotation);
       return {
         altitude: l.y - this.hangar.min[1],
+        ceiling: Infinity,
         up,
         normal: up,
         kind: 'hangar',
@@ -215,6 +218,7 @@ export class Places {
       if (Math.hypot(l.x, l.z) < PAD_RADIUS && l.y > -4)
         return {
           altitude: l.y - PAD_TOP,
+          ceiling: Infinity,
           up: new Vector3(0, 1, 0).applyQuaternion(o.rotation),
           normal: new Vector3(0, 1, 0).applyQuaternion(o.rotation),
           kind: 'pad',
@@ -241,6 +245,7 @@ export class Places {
     const water = planet.terrain.hasSea && h <= 0;
     return {
       altitude,
+      ceiling: planet.terrain.cuts.length ? planet.ceilingAt(p) - gap : Infinity,
       up,
       normal: water ? up : normal,
       kind: water ? 'water' : 'terrain',
@@ -248,6 +253,52 @@ export class Places {
       settlement: this.settlementNear(p, 400)?.settlement ?? null,
       body: near.body,
     };
+  }
+
+  /**
+   * Cliffs and cave roofs around a sphere, which looking straight down would miss.
+   * Returns the way out of them, or null when clear.
+   */
+  walls(p: Vector3, r: number, g: Ground): Vector3 | null {
+    const planet = this.world.nearest?.planet;
+    if (!planet?.terrain.cuts.length || g.kind !== 'terrain' || g.altitude > 400) return null;
+    const near = planet.along(p);
+    if (!near || near.at.depth < 12) return null;
+    const { up } = g;
+    const height = (q: Vector3) => q.distanceTo(planet.body.position) - planet.body.radius;
+    const push = new Vector3();
+    let hit = false;
+    if (g.ceiling < r) {
+      push.addScaledVector(up, g.ceiling - r);
+      hit = true;
+    }
+    const a = new Vector3(0, 1, 0).cross(up).normalize();
+    const b = new Vector3().crossVectors(up, a);
+    const q = new Vector3();
+    for (let i = 0; i < 6; i++) {
+      const t = (i / 6) * Math.PI * 2;
+      q.copy(p)
+        .addScaledVector(a, Math.cos(t) * r)
+        .addScaledVector(b, Math.sin(t) * r);
+      const over = planet.heightAt(q) - height(q);
+      if (over <= 0) continue;
+      const h = planet.heightAt(q);
+      const da = planet.heightAt(q.clone().addScaledVector(a, 3)) - h;
+      const db = planet.heightAt(q.clone().addScaledVector(b, 3)) - h;
+      const n = up
+        .clone()
+        .addScaledVector(a, -da / 3)
+        .addScaledVector(b, -db / 3)
+        .normalize();
+      const rise = n.dot(up);
+      // Gentle ground is for landing on.
+      if (rise > 0.8) continue;
+      const deep = Math.min(r * 1.5, over * rise);
+      if (deep * deep < push.lengthSq()) continue;
+      push.copy(n).multiplyScalar(deep);
+      hit = true;
+    }
+    return hit ? push : null;
   }
 
   settlementNear(p: Vector3, within: number): OutpostView | null {

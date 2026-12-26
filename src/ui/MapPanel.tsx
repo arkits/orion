@@ -2,10 +2,12 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { formatDistance } from '../core/math.ts';
 import { regionName, starDistance } from '../galaxy/catalog.ts';
 import { describeStar } from '../galaxy/startypes.ts';
-import type { StarRef } from '../galaxy/types.ts';
-import { ECONOMY_NAMES } from '../game/data.ts';
+import type { CourseSpec, StarRef } from '../galaxy/types.ts';
+import { ECONOMY_NAMES, SHIPS, SHIP_IDS } from '../game/data.ts';
 import type { Game } from '../game/game.ts';
 import type { NavPoint } from '../game/nav.ts';
+import { MEDAL_NAMES, courseBests } from '../game/records.ts';
+import { formatClock } from '../game/rings.ts';
 import { LANDMARKS, StarMap } from '../map/starmap.ts';
 import { useRevision } from './bits.tsx';
 
@@ -158,7 +160,9 @@ const distanceLy = (d: number) =>
 
 function Places({ map }: { map: StarMap }) {
   const child = (n: NavPoint) =>
-    n.kind === 'settlement' || n.kind === 'station' ? !!n.body : !!n.body?.parent;
+    n.kind === 'settlement' || n.kind === 'station' || n.kind === 'course'
+      ? !!n.body
+      : !!n.body?.parent;
   const order: NavPoint[] = [];
   const root = (n: NavPoint) => (n.body?.parent ?? n.body)?.id;
   for (const n of map.navs) {
@@ -297,6 +301,7 @@ function PlaceInfo({
   const station = map.system.stations.find((s) => s.id === nav.key);
   const town = nav.body?.settlements.find((s) => s.id === nav.key);
   const star = nav.kind === 'star' ? map.system.stars[0]! : null;
+  const course = nav.body?.courses.find((c) => c.id === nav.key);
   return (
     <aside className="mapinfo">
       <h3>{nav.name}</h3>
@@ -309,7 +314,9 @@ function PlaceInfo({
               ? `${ECONOMY_NAMES[town.economy]} settlement on ${nav.body!.name}, with a pad and a market.`
               : star
                 ? 'Keep your distance. The hull cooks well before you reach it.'
-                : 'Loose rock, rich in ore. Bring a mining laser and an eye for raiders.'}
+                : course
+                  ? `${course.kind === 'cave' ? 'Cave' : 'Canyon'} run on ${nav.body!.name}. Fly the gates against the clock. Medals pay, and a wreck here costs nothing.`
+                  : 'Loose rock, rich in ore. Bring a mining laser and an eye for raiders.'}
       </p>
       <table>
         <tbody>
@@ -328,6 +335,7 @@ function PlaceInfo({
             <Fact name="Temperature" value={`${star.teff.toLocaleString('en-US')} K`} />
           ) : null}
           {star ? <Fact name="Radius" value={formatDistance(star.radius)} /> : null}
+          {course ? <CourseFacts game={game} course={course} /> : null}
         </tbody>
       </table>
       {d === null ? (
@@ -356,6 +364,22 @@ function PlaceInfo({
       )}
       <Travel game={game} star={d === null ? map.system.star : null} place={nav.key} />
     </aside>
+  );
+}
+
+function CourseFacts({ game, course }: { game: Game; course: CourseSpec }) {
+  const best = courseBests(course.id);
+  const medal = game.profile.medals?.[course.id] ?? 0;
+  return (
+    <>
+      <Fact name="Length" value={formatDistance(course.length)} />
+      {SHIP_IDS.map((id) =>
+        best[id] ? (
+          <Fact key={id} name={`Best, ${SHIPS[id].name}`} value={formatClock(best[id].time)} />
+        ) : null,
+      )}
+      <Fact name="Medal" value={MEDAL_NAMES[medal] || 'None yet'} />
+    </>
   );
 }
 

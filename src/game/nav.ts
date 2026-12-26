@@ -3,7 +3,7 @@ import type { Body, StarSystem } from '../galaxy/types.ts';
 import type { Places } from './places.ts';
 import { Vector3 as V3 } from 'three';
 
-export type NavKind = 'star' | 'body' | 'station' | 'settlement' | 'field';
+export type NavKind = 'star' | 'body' | 'station' | 'settlement' | 'field' | 'course';
 
 /** Somewhere in this system the player can set as a destination. */
 export interface NavPoint {
@@ -36,6 +36,17 @@ export function navPoints(system: StarSystem): NavPoint[] {
         at: b.position
           .clone()
           .addScaledVector(new V3(...s.dir).applyQuaternion(b.rotation).normalize(), b.radius),
+        radius: 200,
+        body: b,
+      });
+    for (const c of b.courses)
+      out.push({
+        key: c.id,
+        kind: 'course',
+        name: c.name,
+        at: b.position
+          .clone()
+          .addScaledVector(new V3(...c.dir).applyQuaternion(b.rotation).normalize(), b.radius),
         radius: 200,
         body: b,
       });
@@ -79,7 +90,7 @@ export function foldArrival(
   if (nav.kind === 'star')
     return { at: nav.at.clone().addScaledVector(incoming, nav.radius * 9), look: nav.at };
   const body = nav.body!;
-  if (nav.kind === 'settlement') {
+  if (nav.kind === 'settlement' || nav.kind === 'course') {
     const up = nav.at.clone().sub(body.position).normalize();
     const side = new V3(0, 1, 0).cross(up).normalize();
     const high = Math.max(16000, (body.atmosphere?.height ?? 0) * 0.65);

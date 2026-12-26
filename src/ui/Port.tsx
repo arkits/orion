@@ -12,11 +12,19 @@ import {
   upgradePrice,
   type CommodityId,
 } from '../game/data.ts';
-import { market, missionBoard } from '../game/economy.ts';
+import {
+  CREW_MAX,
+  WING_MAX,
+  WING_SHIPS,
+  candidates,
+  skillName,
+  type Wingman,
+} from '../game/crew.ts';
+import { market, missionBoard, type Mission } from '../game/economy.ts';
 import { cargoSpace, cargoUsed, freightUsed, holdFree } from '../game/save.ts';
 import { Shell, useRevision } from './bits.tsx';
 
-const TABS = ['Market', 'Contracts', 'Shipyard', 'Dock'] as const;
+const TABS = ['Market', 'Contracts', 'Crew', 'Shipyard', 'Dock'] as const;
 
 export function PortPanel({ game, onClose }: { game: Game; onClose: () => void }) {
   useRevision();
@@ -49,6 +57,7 @@ export function PortPanel({ game, onClose }: { game: Game; onClose: () => void }
       <div className="pane">
         {tab === 'Market' ? <Market game={game} /> : null}
         {tab === 'Contracts' ? <Board game={game} /> : null}
+        {tab === 'Crew' ? <Hiring game={game} /> : null}
         {tab === 'Shipyard' ? <Yard game={game} /> : null}
         {tab === 'Dock' ? <Dock game={game} /> : null}
       </div>
@@ -153,6 +162,7 @@ function Board({ game }: { game: Game }) {
     <div className="board">
       {jobs.map((m) => (
         <article key={m.id} className={`job ${m.kind}`}>
+          {WORK[m.kind] ? <small className="work">{WORK[m.kind]}</small> : null}
           <h4>{m.title}</h4>
           <p>{m.text}</p>
           <div className="row">
@@ -164,6 +174,109 @@ function Board({ game }: { game: Game }) {
           </div>
         </article>
       ))}
+    </div>
+  );
+}
+
+const WORK: Partial<Record<Mission['kind'], string>> = {
+  smuggle: 'Smuggling',
+  convoy: 'Escort',
+  recover: 'Recovery',
+};
+
+/** Pilots looking for work, and those already on the payroll. */
+function Hiring({ game }: { game: Game }) {
+  useRevision();
+  const { crew, profile: p } = game;
+  const { roster } = crew;
+  const looking = candidates(game.port!, game.now).filter(
+    (c) => !roster.some((w) => w.id === c.id),
+  );
+  const flying = roster.filter((w) => w.flying).length;
+  const about = (w: Wingman) => (
+    <>
+      <h4>{w.name}</h4>
+      <p>{w.line}</p>
+      <dl>
+        <dt>Skill</dt>
+        <dd>
+          <span className="cells mini">
+            {Array.from({ length: 16 }, (_, i) => (
+              <i key={i} className={i < Math.round(w.skill * 16) ? 'on' : ''} />
+            ))}
+          </span>
+          {skillName(w.skill)}
+        </dd>
+        <dt>Flies</dt>
+        <dd>{WING_SHIPS[w.ship].name}</dd>
+        <dt>Keeps</dt>
+        <dd>{Math.round(w.cut * 100)}% of the bounties they earn</dd>
+        {w.kills ? (
+          <>
+            <dt>Kills</dt>
+            <dd>{w.kills}</dd>
+          </>
+        ) : null}
+      </dl>
+    </>
+  );
+  return (
+    <div className="columns two crew">
+      <section>
+        <h3>
+          Your wing, {flying} of {WING_MAX} flying
+        </h3>
+        {!roster.length ? (
+          <p className="empty">
+            Nobody yet. Wingmen follow you everywhere, fight whoever fights you, and wait outside
+            when you dock.
+          </p>
+        ) : null}
+        {roster.map((w) => {
+          const away = crew.away(w);
+          return (
+            <article key={w.id} className={w.flying ? 'pilot active' : 'pilot'}>
+              {about(w)}
+              <div className="row">
+                <span>
+                  {away
+                    ? `Waiting for a new ship, ${Math.ceil(away / 60)} min`
+                    : w.flying
+                      ? 'Flies with you'
+                      : 'Resting'}
+                </span>
+                <button type="button" onClick={() => crew.setFlying(w.id, !w.flying)}>
+                  {w.flying ? 'Rest' : 'Fly with me'}
+                </button>
+                <button type="button" className="danger" onClick={() => crew.dismiss(w.id)}>
+                  Let go
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </section>
+      <section>
+        <h3>Looking for work</h3>
+        {looking.map((c) => (
+          <article key={c.id} className="pilot">
+            {about(c)}
+            <div className="row">
+              <b>{formatCredits(c.fee)} cr</b>
+              <button
+                type="button"
+                disabled={p.credits < c.fee || roster.length >= CREW_MAX}
+                onClick={() => crew.hire(c)}
+              >
+                {roster.length >= CREW_MAX ? 'No bunk left' : 'Hire'}
+              </button>
+            </div>
+          </article>
+        ))}
+        {!looking.length ? (
+          <p className="empty">You hired everyone here. New faces turn up every hour.</p>
+        ) : null}
+      </section>
     </div>
   );
 }
@@ -274,6 +387,17 @@ function Dock({ game }: { game: Game }) {
           game.rearmCost,
           `${s.missiles} of ${game.spec.missiles} on the rails`,
         )}
+        {p.fines ? (
+          <div className="setting">
+            <div>
+              <b>Settle with the patrol</b>
+              <small>Until then, half of everything you earn goes to your fines</small>
+            </div>
+            <button type="button" disabled={p.credits <= 0} onClick={() => game.payFines()}>
+              {formatCredits(Math.min(p.fines, Math.max(p.credits, 1)))} cr
+            </button>
+          </div>
+        ) : null}
       </section>
       <section>
         <h3>Upgrades for {game.spec.name}</h3>

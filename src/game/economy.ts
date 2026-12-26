@@ -75,7 +75,7 @@ export function pushMarket(
   (all[port] ??= {})[id] = { units: held + units, at: now };
 }
 
-export type MissionKind = 'haul' | 'bounty' | 'ore' | 'survey';
+export type MissionKind = 'haul' | 'bounty' | 'ore' | 'survey' | 'smuggle' | 'convoy' | 'recover';
 
 export interface Mission {
   id: string;
@@ -179,6 +179,45 @@ export function missionBoard(system: StarSystem, port: Port, now: number): Missi
         targetName: body.name,
       });
     }
+  }
+  // Longer work, with choices along the way. Two of the three at a time.
+  const spare = rng.int(0, 2);
+  const stops = system.stations.filter((s) => s.id !== port.id);
+  if (others.length && spare !== 0) {
+    const to = rng.pick(others);
+    const units = rng.int(3, 7);
+    out.push({
+      ...base('smuggle', 6),
+      title: `${units} unmarked crates to ${to.name}`,
+      text: `No manifest, no questions. Patrols stop ships on the way in to ${to.name}, so have an answer ready.`,
+      reward: rng.int(380, 640) * 10,
+      target: to.id,
+      targetName: to.name,
+      units,
+    });
+  }
+  if (stops.length && system.stations.some((s) => s.id === port.id) && spare !== 1) {
+    const to = rng.pick(stops);
+    out.push({
+      ...base('convoy', 7),
+      title: `See a convoy to ${to.name}`,
+      text: `Three freighters are waiting outside ${port.name}. Meet them, pick the route, and keep them alive. Every ship that makes it adds to the pay.`,
+      reward: rng.int(720, 980) * 10,
+      target: to.id,
+      targetName: to.name,
+      units: 3,
+    });
+  }
+  if (system.bodies.length && spare !== 2) {
+    const where = rng.pick(system.bodies);
+    out.push({
+      ...base('recover', 8),
+      title: `Flight recorder lost near ${where.name}`,
+      text: `A ship broke up over ${where.name}. Bring its recorder back to ${port.name}. Others are looking for it too.`,
+      reward: rng.int(300, 460) * 10,
+      target: where.id,
+      targetName: where.name,
+    });
   }
   return out;
 }

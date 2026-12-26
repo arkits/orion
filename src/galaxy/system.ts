@@ -4,7 +4,9 @@ import { Rng, hashString } from '../core/rng.ts';
 import { EARTH_AIR, makeAtmosphere, makeClouds, makeTerrain } from './bodies.ts';
 import { SGR_A_ID, SOL_ID, starDistance, type ExoplanetRow } from './catalog.ts';
 import { SUN } from './density.ts';
+import { latLon } from './latlon.ts';
 import { outpostName, properName, roman, stationName } from './names.ts';
+import { addCourses } from './courses.ts';
 import { compress } from './scale.ts';
 import { SOL_BODIES, julianDate, keplerPosition } from './sol.ts';
 import { luminosity, starColor, starMass, starRadius } from './startypes.ts';
@@ -23,13 +25,6 @@ const SUN_RADIUS = 6.957e8;
 const EARTH_RADIUS = 6.371e6;
 const EARTH_MASS = 5.972e24;
 const UP = new Vector3(0, 1, 0);
-
-/** Unit vector in body axes. Longitude grows eastward; the prime meridian is +X. */
-export function latLon(lat: number, lon: number): [number, number, number] {
-  const a = (lat * Math.PI) / 180;
-  const o = (lon * Math.PI) / 180;
-  return [Math.cos(a) * Math.cos(o), Math.sin(a), -Math.cos(a) * Math.sin(o)];
-}
 
 /** Rotation that takes galactic axes (game frame) to ecliptic axes (Y toward the ecliptic pole). */
 function eclipticSky(): Quaternion {
@@ -145,6 +140,7 @@ function makeBody(spec: BodySpec, starMassSuns: number, rng: Rng): Body {
     clouds: makeClouds(spec.kind, atmosphere, rng),
     rings: null,
     settlements: [],
+    courses: [],
     blurb: spec.blurb ?? rng.pick(BLURBS[spec.kind]),
   };
 }
@@ -693,9 +689,10 @@ function buildCore(star: StarRef): StarSystem {
  * Builds the same system every time for the same star, at the game's scale.
  * `now` only moves the real planets of Sol. */
 export function buildSystem(star: StarRef, known: ExoplanetRow[], now = Date.now()): StarSystem {
-  if (star.id === SOL_ID) return compress(buildSol(star, now));
   if (star.id === SGR_A_ID) return buildCore(star);
-  return compress(buildProcedural(star, known));
+  const system = compress(star.id === SOL_ID ? buildSol(star, now) : buildProcedural(star, known));
+  addCourses(system);
+  return system;
 }
 
 /** Where a jump drops you: well clear of the star, or beside something interesting. */

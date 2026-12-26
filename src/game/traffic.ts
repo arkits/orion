@@ -100,7 +100,7 @@ export class Traffic {
     };
   }
 
-  private flash(n: Npc): void {
+  flash(n: Npc): void {
     const c = n.craft;
     const { fx } = this.g;
     fx.puff('glow', c.pos, c.vel, c.radius * 3.4, 0.4, [0.55, 0.75, 1], 12, 0.5);
@@ -112,7 +112,7 @@ export class Traffic {
     const { g } = this;
     const { combat, craft: c } = g;
     for (const n of combat.npcs.slice()) {
-      const mine = n.tag === 'event' || n.tag === 'sortie';
+      const mine = ['event', 'sortie', 'crew', 'job'].includes(n.tag);
       const far = mine ? 200000 : n.stance === 'civil' ? 24000 : 60000;
       if (n.craft.pos.distanceTo(c.pos) > far) combat.remove(n);
     }
@@ -129,8 +129,8 @@ export class Traffic {
       9000,
     );
     if (town) this.town(town.view);
-    if (g.fields.field && g.fields.rocks.length) this.diggers();
-    if (station || town || c.landed || c.cruising || g.signals.scene) return;
+    if (g.fields.field && g.fields.rocks.length && !g.jobs.active) this.diggers();
+    if (station || town || c.landed || c.cruising || g.signals.scene || g.jobs.active) return;
     if (combat.hostiles.length || (g.ground && g.ground.altitude < 9000)) return;
     this.pass -= dt;
     if (this.pass > 0) return;

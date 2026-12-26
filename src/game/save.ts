@@ -1,4 +1,6 @@
 import type { Mission, Pressure } from './economy.ts';
+import type { Wingman } from './crew.ts';
+import type { Medal } from './records.ts';
 import { SHIPS, UPGRADES, type CommodityId, type ShipId, type UpgradeId } from './data.ts';
 
 export interface OwnedShip {
@@ -47,6 +49,12 @@ export interface Profile {
     /** Signals answered. Missing in careers from before there were any. */
     signals?: number;
   };
+  /** Hired wingmen, flying or resting. */
+  crew?: Wingman[];
+  /** Owed to the system patrol. Half of every payout goes there first. */
+  fines?: number;
+  /** Best medal won on each course, by its id. */
+  medals?: Record<string, Medal>;
   /** Seconds in the pilot's seat. */
   played: number;
   savedAt: number;
@@ -116,9 +124,12 @@ export const upgradeFactor = (s: OwnedShip, id: UpgradeId): number =>
 export const cargoSpace = (s: OwnedShip): number =>
   Math.round(SHIPS[s.id].cargo * upgradeFactor(s, 'hold'));
 
+/** Contracts whose goods are in the hold. */
+export const carries = (m: Mission): boolean => m.kind === 'haul' || m.kind === 'smuggle';
+
 /** Units reserved by sealed freight contracts. */
 export const freightUsed = (p: Profile): number =>
-  p.missions.reduce((a, m) => a + (m.kind === 'haul' ? (m.units ?? 0) : 0), 0);
+  p.missions.reduce((a, m) => a + (carries(m) ? (m.units ?? 0) : 0), 0);
 
 export const holdFree = (p: Profile): number => {
   const s = activeShip(p);

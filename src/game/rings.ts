@@ -4,9 +4,8 @@ import { lookAlong } from './combat.ts';
 import type { Game } from './game.ts';
 import type { Prop } from './scenery.ts';
 
-/** Scale of a gate, and the radius of its opening, in metres. */
-const SIZE = 2;
-const OPENING = 32 * SIZE;
+/** Radius of a gate's opening at scale one, in metres. */
+const OPENING = 32;
 /** Seconds added for a gate flown past. */
 export const MISS = 3;
 
@@ -55,12 +54,15 @@ export class RingRun {
   /** Gates taken since the last one missed. */
   streak = 0;
   readonly length: number;
+  /** The clock as each gate was passed. */
+  readonly splits: number[] = [];
   private readonly last = new Vector3();
 
   constructor(
     private readonly g: Game,
     points: Vector3[],
     up: (at: Vector3) => Vector3,
+    private readonly size = 2,
   ) {
     const { models, scenery } = g;
     let length = 0;
@@ -72,7 +74,7 @@ export class RingRun {
       const prop = scenery.add(models.part('frontier', 'gate'), at, {
         far: models.part('frontier', 'gate_lod'),
         rot,
-        scale: SIZE,
+        scale: size,
       });
       this.gates.push({ at, rot, state: 'ahead', prop });
     });
@@ -98,7 +100,7 @@ export class RingRun {
     this.last.copy(c.pos);
     const normal = new Vector3(0, 0, -1).applyQuaternion(gate.rot);
     const past = c.pos.clone().sub(gate.at).dot(normal);
-    const hit = off !== null && off < OPENING;
+    const hit = off !== null && off < OPENING * this.size;
     // The first gate starts the clock, so it cannot be skipped.
     if (!hit && (this.next === 0 || past < 60 || past > 4000)) return;
     gate.state = hit ? 'hit' : 'missed';
@@ -116,6 +118,15 @@ export class RingRun {
       g.notice(`Gate missed: +${MISS} s`, 'warn', 2);
     }
     this.next++;
+    this.splits.push(this.clock);
+    this.light();
+  }
+
+  /** Back to the start, with every gate lit again. */
+  rewind(): void {
+    this.next = this.clock = this.missed = this.streak = this.splits.length = 0;
+    for (const gate of this.gates) gate.state = 'ahead';
+    this.last.copy(this.g.craft.pos);
     this.light();
   }
 
@@ -133,11 +144,13 @@ export class RingRun {
     });
   }
 
-  beacons(): { at: Vector3; name: string; tone: 'go' | 'dim' }[] {
+  beacons(): { at: Vector3; name: string; tone: 'go' | 'dim'; bare: boolean }[] {
     return this.gates.slice(this.next, this.next + 2).map((gate, i) => ({
       at: gate.at,
       name: i ? '' : `${this.next + 1} of ${this.gates.length}`,
       tone: i ? 'dim' : 'go',
+      // The gate shows itself, so its number would only be in the way.
+      bare: this.next > 0,
     }));
   }
 

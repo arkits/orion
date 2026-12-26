@@ -25,6 +25,43 @@ const TEXT: Record<Radio, string> = {
   allShips: 'All ships. Raiders reported in this sector.',
   raceGo: 'Course is live. Go, go, go!',
   raceWin: "Clean run. That's one for the board.",
+  wingForm: 'Forming up on you.',
+  wingFree: 'Weapons hot. Going in.',
+  wingTarget: 'Copy. Hitting your target.',
+  wingHold: "No room for two in there. I'll wait up top.",
+  wingHired: "You've hired well. Let's fly.",
+  mateReady: 'Right beside you, boss.',
+  mateEngage: 'I see them. Breaking to engage.',
+  mateKill: 'Got one.',
+  mateHit: "I'm taking fire here!",
+  mateBreak: 'Behind you! Break, break!',
+  mateGood: 'Not bad at all.',
+  mateDown: "Ship's done. I'm punching out.",
+  mateClear: "That's the last of them.",
+  mateForm: 'Back on your wing.',
+  mateFree: 'Finally. Cutting loose.',
+  mateTarget: 'On your target.',
+  mateHold: "You go play in the rocks. I'll be up here.",
+  mateHired: "Money's good, I'm yours. Where to?",
+  lawHail: 'System patrol. Cut your speed and hold for a scan.',
+  lawFound: "Undeclared cargo. We're taking it, and you're paying the fine.",
+  lawClear: "You're clean. Move along.",
+  lawBribe: "I didn't see a thing. Get out of here.",
+  lawInsult: 'Did you just try to bribe me? Weapons hot!',
+  lawRun: "They're running! All units, stop that ship!",
+  lawLost: "We've lost them. Stand down.",
+  lawThanks: "Good call, pilot. We'll take it from here.",
+  foeDeal: 'One freighter. Leave us one, and the rest go free.',
+  foeTake: 'Smart. Pleasure doing business.',
+  foeNoDeal: 'Then we take them all!',
+  foeOffer: "That box you picked up. I'll pay you double for it.",
+  convoyReady: "Convoy's formed up. Stay close, pilot.",
+  convoyChoice: 'Two ways through. The long lane, or straight through the rocks. Your call.',
+  convoyHit: "They're all over us! Get them off!",
+  convoyLost: "We've lost one. Keep moving!",
+  convoyHurt: "She's hurt, she can't keep up. Do we wait?",
+  convoyDone: "We made it. You've earned every credit.",
+  convoySold: "You gave them one of mine. I won't forget that.",
 };
 
 export interface Caption {
@@ -43,7 +80,13 @@ interface Waiting {
 }
 
 const tone = (line: Radio): Caption['tone'] =>
-  line.startsWith('foe') ? 'foe' : line.startsWith('wing') ? 'friend' : 'civil';
+  line.startsWith('foe') ? 'foe' : /^(wing|mate)/.test(line) ? 'friend' : 'civil';
+
+/** Lines every wingman has, whichever of the two voices they speak with. */
+export type WingLine = Extract<Radio, `wing${string}`>;
+export type Voice = 1 | 2;
+export const inVoice = (line: WingLine, voice: Voice): Radio =>
+  voice === 2 ? (line.replace('wing', 'mate') as Radio) : line;
 
 /** The radio: one voice at a time, each with a caption. */
 export class Comms {
