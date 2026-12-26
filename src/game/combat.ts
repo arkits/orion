@@ -2,11 +2,11 @@ import { Quaternion, Vector3 } from 'three';
 import { Rng } from '../core/rng.ts';
 import { clamp } from '../core/math.ts';
 import { pilotName } from '../galaxy/names.ts';
-import type { Models } from './assets.ts';
-import { Craft, idleControls, steer, type Controls } from './craft.ts';
+import { Craft, idleControls, steer, type Controls, type Performance } from './craft.ts';
 import type { Effects } from './fx.ts';
 import { hitSphere, type AsteroidFields } from './rocks.ts';
-import { ShipModel } from './ship-model.ts';
+import type { Box, Models } from './assets.ts';
+import { ShipModel, type ShipLook } from './ship-model.ts';
 
 export interface Bolt {
   pos: Vector3;
@@ -15,6 +15,7 @@ export interface Bolt {
   damage: number;
   from: Craft;
   color: [number, number, number];
+  side: Side;
 }
 
 export interface Missile {
@@ -46,17 +47,94 @@ export interface Pickup {
   life: number;
 }
 
-export type Stance = 'hostile' | 'traffic';
+/** Raiders, whoever fights them, and everyone who only wants to get home. */
+export type Stance = 'hostile' | 'friend' | 'civil';
+type Side = 'player' | Stance;
+export type Role =
+  | 'raider'
+  | 'ace'
+  | 'freighter'
+  | 'shuttle'
+  | 'miner'
+  | 'patrol'
+  | 'wing'
+  | 'pilot';
+type Peaceful = Exclude<Role, 'raider' | 'ace'>;
+
+export const ROLE_NAMES: Record<Role, string> = {
+  raider: 'Raider',
+  ace: 'Wanted raider',
+  freighter: 'Freighter',
+  shuttle: 'Shuttle',
+  miner: 'Prospector',
+  patrol: 'Patrol',
+  wing: 'Wingman',
+  pilot: 'Independent',
+};
+
+/** Hull shape, and how the ship handles. */
+const FLEET: Record<
+  Peaceful,
+  { looks: ShipLook[]; perf: Performance; hull: number; shield: number }
+> = {
+  freighter: {
+    looks: ['freighter'],
+    perf: { speed: 70, boost: 110, accel: 5, strafe: 4, turn: [0.08, 0.08, 0.1], agility: 0.8 },
+    hull: 900,
+    shield: 500,
+  },
+  shuttle: {
+    looks: ['shuttle'],
+    perf: { speed: 150, boost: 320, accel: 24, strafe: 14, turn: [0.45, 0.4, 0.7], agility: 1.8 },
+    hull: 150,
+    shield: 120,
+  },
+  miner: {
+    looks: ['prospector'],
+    perf: { speed: 110, boost: 220, accel: 16, strafe: 12, turn: [0.35, 0.35, 0.5], agility: 1.4 },
+    hull: 320,
+    shield: 160,
+  },
+  patrol: {
+    looks: ['warden'],
+    perf: { speed: 310, boost: 950, accel: 80, strafe: 30, turn: [1.15, 0.8, 2.3], agility: 4.4 },
+    hull: 150,
+    shield: 150,
+  },
+  wing: {
+    looks: ['warden'],
+    perf: { speed: 330, boost: 1150, accel: 88, strafe: 34, turn: [1.2, 0.85, 2.4], agility: 4.6 },
+    hull: 190,
+    shield: 220,
+  },
+  pilot: {
+    looks: ['mintaka', 'alnitak', 'alnilam'],
+    perf: { speed: 170, boost: 420, accel: 30, strafe: 16, turn: [0.5, 0.45, 0.8], agility: 2 },
+    hull: 180,
+    shield: 180,
+  },
+};
 
 export interface Npc {
   id: number;
   name: string;
   craft: Craft;
   stance: Stance;
+  role: Role;
   controls: Controls;
-  /** Traffic flies between these; raiders circle the first. */
-  route: Vector3[];
-  leg: number;
+  /** Where it loiters while there is nobody to fight. */
+  home: Vector3;
+  /** What it does with its time. Returns true when it moved the ship itself. */
+  brain: ((npc: Npc, dt: number) => boolean) | null;
+  /** The brain keeps the stick even with a fight going on. */
+  busy: boolean;
+  /** Who sent it, so they can count their own. */
+  tag: string;
+  /** Who it is fighting, and seconds until it looks around again. */
+  prey: Craft | null;
+  glance: number;
+  /** Someone it came for, chased before anyone else. */
+  mark: Craft | null;
   state: 'patrol' | 'attack' | 'break';
   timer: number;
   cooldown: number;
@@ -72,6 +150,7 @@ export interface Npc {
 
 export const BOLT_SPEED = 1500;
 const PIRATE: [number, number, number] = [6, 0.5, 1.8];
+const LAW: [number, number, number] = [0.7, 2.6, 7];
 /** Decoys only fool a missile this close, in metres. */
 export const DECOY_RANGE = 1800;
 
@@ -107,72 +186,85 @@ export class Combat {
     return this.npcs.filter((n) => n.stance === 'hostile');
   }
 
-  spawnRaider(at: Vector3, toward: Vector3, level: number): Npc {
+  get friends(): Npc[] {
+    return this.npcs.filter((n) => n.stance === 'friend');
+  }
+
+  spawnRaider(at: Vector3, toward: Vector3, level: number, ace = false): Npc {
     const model = new ShipModel(this.models, 'raider', [1, 0.25, 0.55]);
-    const hull = 46 + level * 26;
+    const tough = ace ? 3 : 1;
     const craft = new Craft(
       model,
       {
-        speed: 290 + level * 14,
-        boost: 860,
-        accel: 72,
+        speed: 290 + level * 14 + (ace ? 40 : 0),
+        boost: ace ? 1050 : 860,
+        accel: ace ? 92 : 72,
         strafe: 26,
         turn: [1.0 + level * 0.05, 0.7, 2.2],
         agility: 4,
       },
-      hull,
-      28 + level * 22,
+      (46 + level * 26) * tough,
+      (28 + level * 22) * tough,
       5,
     );
     craft.pos.copy(at);
-    craft.rot.setFromUnitVectors(new Vector3(0, 0, -1), toward.clone().sub(at).normalize());
+    craft.rot.copy(lookAlong(toward.clone().sub(at).normalize(), new Vector3(0, 1, 0)));
     return this.add({
       name: pilotName(this.rng),
       craft,
       stance: 'hostile',
-      route: [toward.clone()],
-      skill: clamp(0.32 + level * 0.12, 0, 1),
-      bounty: 380 + level * 260,
-      missiles: level > 0 && this.rng.chance(0.3 + level * 0.15) ? 1 + Math.floor(level / 3) : 0,
+      role: ace ? 'ace' : 'raider',
+      home: toward.clone(),
+      skill: ace ? 1 : clamp(0.32 + level * 0.12, 0, 1),
+      bounty: (380 + level * 260) * (ace ? 4 : 1),
+      missiles: ace
+        ? 3
+        : level > 0 && this.rng.chance(0.3 + level * 0.15)
+          ? 1 + Math.floor(level / 3)
+          : 0,
       reload: this.rng.range(4, 9),
-      decoys: level > 2 ? 1 : 0,
+      decoys: ace ? 3 : level > 2 ? 1 : 0,
     });
   }
 
-  spawnTraffic(ship: 'mintaka' | 'alnitak' | 'alnilam', route: Vector3[]): Npc {
-    const model = new ShipModel(this.models, ship);
+  /** Anyone who is not a raider. */
+  spawn(role: Peaceful, at: Vector3, face: Vector3, look?: ShipLook): Npc {
+    const spec = FLEET[role];
+    // The bigger fleet arrives after the menu does; until then, ships we already have stand in.
+    const wanted = look ?? this.rng.pick(spec.looks);
+    const spare = role === 'freighter' || role === 'miner' ? 'alnilam' : 'mintaka';
+    const id = this.models.ships[wanted] ? wanted : spare;
+    const model = new ShipModel(this.models, id, PLUMES[role]);
     model.gearDown = false;
     model.gear = 0;
-    const craft = new Craft(
-      model,
-      { speed: 130, boost: 200, accel: 16, strafe: 12, turn: [0.35, 0.3, 0.6], agility: 1.6 },
-      200,
-      200,
-      10,
-    );
-    craft.pos.copy(route[0]!);
-    craft.rot.setFromUnitVectors(
-      new Vector3(0, 0, -1),
-      route[1]!.clone().sub(route[0]!).normalize(),
-    );
+    const craft = new Craft(model, spec.perf, spec.hull, spec.shield, 8);
+    craft.pos.copy(at);
+    craft.rot.copy(lookAlong(face.clone().normalize(), new Vector3(0, 1, 0)));
+    const armed = role === 'patrol' || role === 'wing';
     return this.add({
       name: pilotName(this.rng),
       craft,
-      stance: 'traffic',
-      route,
-      skill: 0,
+      stance: armed ? 'friend' : 'civil',
+      role,
+      home: at.clone(),
+      skill: role === 'wing' ? 0.7 : armed ? 0.55 : 0,
       bounty: 0,
-      leg: 1,
     });
   }
 
   private add(
-    n: Partial<Npc> & Pick<Npc, 'name' | 'craft' | 'stance' | 'route' | 'skill' | 'bounty'>,
+    n: Partial<Npc> & Pick<Npc, 'name' | 'craft' | 'stance' | 'role' | 'home' | 'skill' | 'bounty'>,
   ): Npc {
+    n.craft.carving = n.role === 'ace' ? 0.3 : 0.18;
     const npc: Npc = {
       id: nextId++,
       controls: idleControls(),
-      leg: 0,
+      brain: null,
+      busy: false,
+      tag: '',
+      prey: null,
+      glance: 0,
+      mark: null,
       state: 'patrol',
       timer: this.rng.range(1, 4),
       cooldown: this.rng.range(0.5, 2),
@@ -208,6 +300,7 @@ export class Combat {
     damage: number,
     color: [number, number, number],
     flash = 1.1,
+    side: Side = 'player',
   ): void {
     this.bolts.push({
       pos: muzzle.clone(),
@@ -216,9 +309,10 @@ export class Combat {
       damage,
       from,
       color,
+      side,
     });
     this.fx.puff('glow', muzzle, from.vel, flash, 0.07, color, 1.4, 0.4);
-    this.on.fired(muzzle, from !== undefined && !this.npcs.some((n) => n.craft === from));
+    this.on.fired(muzzle, side === 'player');
   }
 
   /** Throws out a fan of burning decoys; returns how many missiles took the bait. */
@@ -308,11 +402,16 @@ export class Combat {
     collide: (p: Vector3, r: number) => Vector3 | null,
   ): void {
     for (const n of this.npcs.slice()) {
-      this.think(n, dt, player, rocks);
       const c = n.craft;
-      c.step(n.controls, dt, 0, 0, new Vector3(0, -1, 0), 0);
-      c.pos.addScaledVector(c.vel, dt);
-      const push = rocks.collide(c.pos, 7) ?? (n.stance === 'hostile' ? collide(c.pos, 7) : null);
+      const moved = this.think(n, dt, player, rocks);
+      if (moved) c.quiet += dt;
+      else {
+        c.step(n.controls, dt, 0, 0, new Vector3(0, -1, 0), 0);
+        c.pos.addScaledVector(c.vel, dt);
+      }
+      const push = moved
+        ? null
+        : (rocks.collide(c.pos, 7) ?? (n.stance === 'civil' ? null : collide(c.pos, 7)));
       if (push) {
         c.pos.add(push);
         const normal = push.normalize();
@@ -323,26 +422,42 @@ export class Combat {
         }
       }
       const d = c.pos.distanceTo(camera);
-      c.model.root.position.copy(c.pos).sub(camera);
-      c.model.root.quaternion.copy(c.rot);
       c.model.update({
         main: c.thrust,
-        hover: 0,
+        hover: c.hover,
         boost: c.boosting,
         lamp,
         time: time + n.id,
         dt,
         distance: d,
       });
-      if (n.stance === 'hostile' && d < 9000)
+      if (n.stance !== 'civil' && d < 9000)
         c.model.tips.forEach((tip, i) => {
           const at = c.toWorld(this.tip.copy(tip));
           const power = 0.12 + c.boosting * 0.5;
-          this.fx.trail(`${n.id}/${i}`, at, power * lamp, [2.6, 0.5, 1.1], 0.14, 0.9);
+          const color = n.stance === 'hostile' ? RED_TRAIL : BLUE_TRAIL;
+          this.fx.trail(`${n.id}/${i}`, at, power * lamp, color, 0.14, 0.9);
         });
+      // A beaten ship says so: it smokes, then burns.
+      const worn = c.hull / c.maxHull;
+      if (worn < 0.55 && d < 5000 && Math.random() < dt * (worn < 0.28 ? 40 : 16)) {
+        const at = c.pos.clone().addScaledVector(c.forward, -c.radius * 0.4);
+        const back = c.vel.clone().multiplyScalar(0.55);
+        const size = c.radius * 0.13;
+        if (worn < 0.28) this.fx.puff('fire', at, back, size, 0.5, [1, 0.7, 0.5], 3, 1.6);
+        this.fx.puff('smoke', at, back, size, 1.5, [0.12, 0.11, 0.11], 0.8, 3);
+      }
       if (c.hull <= 0) {
-        this.fx.explosion(c.pos, c.vel, 9);
-        this.on.boom(c.pos, 9);
+        const size = clamp(c.radius * 0.85, 9, 40);
+        this.fx.explosion(c.pos, c.vel, size);
+        if (size > 20)
+          for (let i = -1; i <= 1; i += 2)
+            this.fx.explosion(
+              c.pos.clone().addScaledVector(c.forward, i * c.radius * 0.6),
+              c.vel,
+              size * 0.6,
+            );
+        this.on.boom(c.pos, size);
         this.on.killed(n, player !== null && c.quiet < 6 && this.lastHitBy.get(c) === player);
         this.remove(n);
       }
@@ -352,37 +467,87 @@ export class Combat {
     this.moveMissiles(dt, player);
   }
 
+  /** Puts every ship where this frame's camera sees it. */
+  place(camera: Vector3): void {
+    for (const { craft: c } of this.npcs) {
+      c.model.root.position.copy(c.pos).sub(camera);
+      c.model.root.quaternion.copy(c.rot);
+    }
+  }
+
   private readonly tip = new Vector3();
   private readonly lastHitBy = new WeakMap<Craft, Craft>();
 
-  private think(n: Npc, dt: number, player: Craft | null, rocks: AsteroidFields): void {
+  /** Picks a fight, or sticks with the current one. */
+  private foe(n: Npc, dt: number, player: Craft | null): Craft | null {
+    if (n.stance === 'civil') return null;
+    n.glance -= dt;
+    const fit = (c: Craft | null) => c && !c.dead && c.hull > 0 && !c.landed;
+    if (n.glance > 0 && fit(n.prey)) return n.prey;
+    n.glance = this.rng.range(1, 2);
+    const c = n.craft;
+    // A fight that drifts off is a fight the player is no longer in.
+    const strayed = (o: Craft, reach: number) =>
+      player ? Math.max(0, o.pos.distanceTo(player.pos) - reach) : 0;
+    // A friend who chased too far breaks off and comes back.
+    if (n.stance === 'friend' && n.role === 'wing' && strayed(c, 3500) > 0) return (n.prey = null);
+    if (n.stance === 'hostile' && !n.mark && player && fit(player)) {
+      const off = strayed(c, 3500);
+      if (off > 0 && off < 20000) return (n.prey = player);
+    }
+    const list: Craft[] =
+      n.stance === 'hostile'
+        ? this.npcs.filter((o) => o.stance !== 'hostile').map((o) => o.craft)
+        : this.hostiles.map((o) => o.craft);
+    if (n.stance === 'hostile' && player && fit(player)) list.push(player);
+    const angry = c.quiet < 3 ? this.lastHitBy.get(c) : null;
+    const hunters = this.npcs.filter(
+      (o) => o !== n && o.stance === 'hostile' && o.prey === player,
+    ).length;
+    let best = Infinity;
+    let prey: Craft | null = null;
+    for (const o of list) {
+      if (o.hull <= 0) continue;
+      let d = o.pos.distanceTo(c.pos);
+      if (d > 9000) continue;
+      if (o === angry) d *= 0.4;
+      // Two at a time is a fight, everybody at once is a firing squad.
+      if (n.stance === 'hostile' && o === player && hunters >= 2) d *= 3;
+      if (o === n.mark) d *= 0.45;
+      if (o === n.prey) d *= 0.8;
+      if (n.stance === 'friend') d += strayed(o, 2500) * 2;
+      // Help whoever is being hunted, starting with the player.
+      if (n.stance === 'friend' && this.npcs.find((h) => h.craft === o)?.prey === player) d *= 0.6;
+      if (d < best) {
+        best = d;
+        prey = o;
+      }
+    }
+    n.prey = prey;
+    return prey;
+  }
+
+  /** Works the stick. Returns true when the ship has already been moved. */
+  private think(n: Npc, dt: number, player: Craft | null, rocks: AsteroidFields): boolean {
     const c = n.craft;
     const k = n.controls;
     n.timer -= dt;
     n.cooldown -= dt;
-    if (n.stance === 'traffic') {
-      const to = n.route[n.leg]!;
-      const rel = to.clone().sub(c.pos);
-      if (rel.length() < 120) n.leg = (n.leg + 1) % n.route.length;
-      Object.assign(k, steer(c.rot, c.rate, rel.normalize(), 1.4, null));
-      k.throttle = 0.8;
-      k.boost = false;
-      return;
-    }
-    const seen = player && !player.dead && player.pos.distanceTo(c.pos) < 9000 && !player.landed;
+    if (n.brain && n.busy) return n.brain(n, dt);
+    const foe = this.foe(n, dt, player);
+    if (!foe && n.brain) return n.brain(n, dt);
     let aim: Vector3;
-    if (!seen) {
+    if (!foe) {
       n.state = 'patrol';
-      const home = n.route[0]!;
       const a = n.weave + performance.now() * 0.00009;
-      aim = home
+      aim = n.home
         .clone()
         .add(new Vector3(Math.cos(a) * 900, Math.sin(a * 1.7) * 300, Math.sin(a) * 900));
       k.throttle = 0.45;
       k.boost = false;
     } else {
-      const rel = player.pos.clone().sub(c.pos);
-      const d = rel.length();
+      const rel = foe.pos.clone().sub(c.pos);
+      const d = Math.max(1, rel.length() - Math.max(0, foe.radius - 15));
       if (n.state === 'patrol') {
         n.state = 'attack';
         n.timer = 9;
@@ -399,7 +564,7 @@ export class Combat {
         n.timer = this.rng.range(9, 16);
       }
       if (n.state === 'attack') {
-        aim = Combat.lead(c.pos, c.vel, player.pos, player.vel);
+        aim = Combat.lead(c.pos, c.vel, foe.pos, foe.vel);
         const facing = c.forward.dot(aim.clone().sub(c.pos).normalize());
         k.throttle = d > 700 ? 1 : clamp(d / 900, 0.35, 1);
         // Burn from a good reserve until it is gone, rather than in coughs.
@@ -409,17 +574,17 @@ export class Combat {
           n.missiles--;
           n.reload = this.rng.range(11, 18);
           const rail = c.pos.clone().addScaledVector(c.up, -c.radius * 0.5);
-          this.launch(c, rail, player, 72, 1.35 + n.skill * 0.35, 640);
-          this.on.launched(rail);
+          this.launch(c, rail, foe, 72, 1.35 + n.skill * 0.35, 640);
+          if (foe === player) this.on.launched(rail);
         }
         if (n.cooldown < 0 && facing > 0.978 && d < 1800) {
           if (n.burst <= 0) n.burst = this.rng.int(4, 9);
           n.burst--;
           n.cooldown = n.burst > 0 ? 0.13 : this.rng.range(0.7, 1.7) * (1.4 - n.skill);
           const guns = c.model.anchors('gun_');
-          const muzzle = c.toWorld(guns[n.burst % guns.length]!);
+          const muzzle = c.toWorld((guns[n.burst % guns.length] ?? new Vector3(0, 0, -8)).clone());
           const spread = 0.0095 * (1.3 - n.skill);
-          const dir = Combat.lead(muzzle, c.vel, player.pos, player.vel)
+          const dir = Combat.lead(muzzle, c.vel, foe.pos, foe.vel)
             .sub(muzzle)
             .normalize()
             .add(
@@ -428,7 +593,10 @@ export class Combat {
               ),
             )
             .normalize();
-          this.fire(c, muzzle, dir, 6 + n.skill * 5, PIRATE);
+          // Ships fighting each other take their time, so the player can still matter.
+          const damage = (6 + n.skill * 5) * (foe === player ? 1 : 0.55);
+          const color = n.stance === 'hostile' ? PIRATE : LAW;
+          this.fire(c, muzzle, dir, damage, color, 1.1, n.stance);
         }
       } else {
         const side = new Vector3(Math.cos(n.weave), Math.sin(n.weave), 0.4).applyQuaternion(c.rot);
@@ -450,6 +618,18 @@ export class Combat {
     }
     Object.assign(k, steer(c.rot, c.rate, dir, 2.4, null));
     k.roll = clamp(-k.yaw * 0.8, -1, 1);
+    return false;
+  }
+
+  /** Pushes a sphere out of other ships. Returns the push, or null when clear. */
+  bump(p: Vector3, r: number): Vector3 | null {
+    for (const n of this.npcs) {
+      const c = n.craft;
+      if (c.pos.distanceToSquared(p) > (c.radius + r) ** 2) continue;
+      const push = pushFromBox(p, r, c.pos, c.rot, c.model.sidecar.bounds, 0.82);
+      if (push) return push;
+    }
+    return null;
   }
 
   private moveBolts(
@@ -469,15 +649,19 @@ export class Combat {
       let struck: Craft | null = null;
       let npc: Npc | null = null;
       for (const n of this.npcs) {
-        if (n.craft === b.from || (n.stance === 'hostile' && b.from !== player)) continue;
-        const t = hitSphere(b.pos, dir, n.craft.pos, n.craft.radius * 0.72);
+        if (n.craft === b.from || friendly(b.side, n.stance)) continue;
+        const { craft } = n;
+        const t =
+          craft.radius > 24
+            ? hitBox(b.pos, dir, craft.pos, craft.rot, craft.model.sidecar.bounds)
+            : hitSphere(b.pos, dir, craft.pos, craft.radius * 0.72);
         if (t !== null && t < range && t < stop) {
           stop = t;
           struck = n.craft;
           npc = n;
         }
       }
-      if (player && b.from !== player && !player.dead) {
+      if (player && b.side === 'hostile' && !player.dead) {
         const t = hitSphere(b.pos, dir, player.pos, player.radius * 0.62);
         if (t !== null && t < range && t < stop) {
           stop = t;
@@ -580,6 +764,71 @@ export class Combat {
     }
     this.missiles.length = w;
   }
+}
+
+/** Shots pass through whoever is on the same side. */
+const friendly = (from: Side, to: Stance): boolean =>
+  from === 'hostile' ? to === 'hostile' : from === 'friend' ? to !== 'hostile' : to === 'friend';
+
+const RED_TRAIL: [number, number, number] = [2.6, 0.5, 1.1];
+const BLUE_TRAIL: [number, number, number] = [0.5, 1.1, 2.6];
+const PLUMES: Record<Peaceful, [number, number, number]> = {
+  freighter: [1, 0.55, 0.25],
+  shuttle: [1, 0.65, 0.35],
+  miner: [1, 0.8, 0.3],
+  patrol: [0.4, 0.65, 1],
+  wing: [0.4, 0.65, 1],
+  pilot: [0.45, 0.75, 1],
+};
+
+const invert = new Quaternion();
+
+/** Distance along a ray to a turned box, or null. */
+export function hitBox(
+  from: Vector3,
+  dir: Vector3,
+  centre: Vector3,
+  rot: Quaternion,
+  box: Box,
+): number | null {
+  invert.copy(rot).invert();
+  const o = from.clone().sub(centre).applyQuaternion(invert).toArray();
+  const d = dir.clone().applyQuaternion(invert).toArray();
+  let near = 0;
+  let far = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const a = (box.min[i]! - o[i]!) / (d[i]! || 1e-9);
+    const b = (box.max[i]! - o[i]!) / (d[i]! || 1e-9);
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+  }
+  return near <= far ? near : null;
+}
+
+/** The shortest way out of a turned box for a sphere, or null when it is clear. */
+export function pushFromBox(
+  p: Vector3,
+  r: number,
+  centre: Vector3,
+  rot: Quaternion,
+  box: Box,
+  shrink = 1,
+): Vector3 | null {
+  invert.copy(rot).invert();
+  const l = p.clone().sub(centre).applyQuaternion(invert).toArray();
+  let axis = 0;
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const mid = (box.min[i]! + box.max[i]!) / 2;
+    const half = ((box.max[i]! - box.min[i]!) / 2) * shrink + r;
+    const gap = half - Math.abs(l[i]! - mid);
+    if (gap <= 0) return null;
+    if (gap < Math.abs(best)) {
+      best = gap * Math.sign(l[i]! - mid || 1);
+      axis = i;
+    }
+  }
+  return new Vector3().setComponent(axis, best).applyQuaternion(rot);
 }
 
 export const lookAlong = (dir: Vector3, up: Vector3): Quaternion => {

@@ -864,3 +864,171 @@ th {
     margin: 0;
   }
 }
+
+/* Missions */
+.missions > .body {
+  overflow: auto;
+  align-content: space-between;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+}
+.missionlist {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 2.6vw;
+  padding: 2.2rem 3.4vw 1.6rem;
+}
+.missionlist article {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.missionlist article > p:not(.where) {
+  color: var(--dim);
+  max-width: 44ch;
+  flex: 1;
+}
+.emblem {
+  width: 100%;
+  background: rgb(233 228 212 / 0.05);
+  fill: none;
+  stroke: var(--bone);
+  stroke-width: 2.4;
+}
+.emblem .foe {
+  stroke: var(--acid);
+  stroke-dasharray: 5 6;
+}
+.emblem .solid {
+  fill: var(--acid);
+  stroke: none;
+}
+.missionlist article:hover .foe {
+  animation: run 0.7s linear infinite;
+}
+@keyframes run {
+  to {
+    stroke-dashoffset: -11;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .missionlist article:hover .foe {
+    animation: none;
+  }
+}
+.missionlist h4 {
+  font: 650 2.5rem / 1 var(--face);
+  font-stretch: 112%;
+  letter-spacing: -0.01em;
+  margin-top: 0.5rem;
+}
+.where {
+  color: var(--bone);
+}
+.pick {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+.pick button {
+  background: rgb(233 228 212 / 0.1);
+  padding: 0.6rem 0.7rem 0.55rem;
+  text-align: left;
+  font-weight: 600;
+  line-height: 1.2;
+  box-shadow: inset 0 0.2rem 0 transparent;
+}
+.pick button:hover {
+  background: rgb(233 228 212 / 0.2);
+}
+.pick button.on {
+  background: rgb(233 228 212 / 0.2);
+  box-shadow: inset 0 0.2rem 0 var(--ship);
+}
+.pick small {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 450;
+  color: var(--dim);
+}
+.best {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.best b {
+  color: var(--acid);
+}
+.fineprint {
+  color: var(--dim);
+  padding: 0 3.4vw 2rem;
+}
+.debrief {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 2.6rem;
+  padding: 4.5vw;
+  background: linear-gradient(0deg, rgb(11 10 13 / 0.94), rgb(11 10 13 / 0.3));
+  animation: fade 0.6s both;
+}
+.debrief h1 {
+  font: 650 clamp(3rem, 7.5vw, 10rem) / 0.88 var(--face);
+  font-stretch: 125%;
+  letter-spacing: -0.015em;
+}
+.debrief.lost h1 {
+  color: var(--red);
+}
+.debrief .tally {
+  display: flex;
+  gap: 2.4rem;
+  align-items: flex-start;
+}
+.debrief .rank {
+  font: 700 9.5rem / 0.74 var(--face);
+  font-stretch: 125%;
+  color: var(--ink);
+  background: var(--bone);
+  padding: 1.5rem 1.4rem 1.3rem;
+}
+.debrief .rank.rS,
+.debrief .rank.rA {
+  background: var(--acid);
+}
+.debrief .rank.rD {
+  background: var(--red);
+}
+.debrief strong {
+  font: 600 3.2rem / 1 var(--face);
+  font-variant-numeric: tabular-nums;
+  margin-right: 1rem;
+}
+.debrief .tally span {
+  color: var(--acid);
+}
+.debrief dl {
+  display: grid;
+  gap: 0.2rem;
+  margin-top: 1.2rem;
+}
+.debrief dl > div {
+  display: grid;
+  grid-template-columns: 13rem auto;
+}
+.debrief dt {
+  color: var(--dim);
+}
+.debrief dd {
+  font-variant-numeric: tabular-nums;
+}
+.mapinfo button.act.quick {
+  background: rgb(233 228 212 / 0.14);
+  color: var(--bone);
+}
+.mapinfo button.act.quick:hover:not(:disabled) {
+  background: var(--acid);
+  color: var(--ink);
+}

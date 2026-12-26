@@ -22,10 +22,12 @@ export class Fold {
     readonly lookAt: Vector3,
     readonly name: string,
     system: StarSystem,
+    /** Seconds for a short hop, whatever the distance. */
+    quick?: number,
   ) {
     this.from = craft.pos.clone();
     this.distance = this.from.distanceTo(to);
-    this.duration = clamp(7 + 2.7 * Math.log10(this.distance / 1e6), 7, 24);
+    this.duration = quick ?? clamp(7 + 2.7 * Math.log10(this.distance / 1e6), 7, 24);
     this.clear = [
       ...system.bodies.map((b) => ({ at: b.position, radius: b.radius * 1.12 })),
       ...system.stars.map((s) => ({ at: s.position, radius: s.radius * 1.6 })),

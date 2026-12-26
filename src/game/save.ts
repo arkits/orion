@@ -38,7 +38,15 @@ export interface Profile {
   visited: string[];
   landedOn: string[];
   tutorial: number;
-  stats: { kills: number; mined: number; earned: number; lightYears: number; deaths: number };
+  stats: {
+    kills: number;
+    mined: number;
+    earned: number;
+    lightYears: number;
+    deaths: number;
+    /** Signals answered. Missing in careers from before there were any. */
+    signals?: number;
+  };
   /** Seconds in the pilot's seat. */
   played: number;
   savedAt: number;

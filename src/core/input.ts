@@ -20,6 +20,8 @@ export type Action =
   | 'missile'
   | 'decoy'
   | 'tool'
+  | 'scan'
+  | 'respond'
   | 'nextTarget'
   | 'nearestHostile'
   | 'camera'
@@ -55,6 +57,8 @@ export const DEFAULT_BINDINGS: Bindings = {
   missile: ['KeyG'],
   decoy: ['KeyZ'],
   tool: ['Digit1'],
+  scan: ['Digit2'],
+  respond: ['KeyU'],
   nextTarget: ['KeyT'],
   nearestHostile: ['KeyH'],
   camera: ['KeyB'],
@@ -89,6 +93,8 @@ export const ACTION_NAMES: Record<Action, string> = {
   missile: 'Launch missile',
   decoy: 'Drop decoys',
   tool: 'Guns or mining laser',
+  scan: 'Scan for ore',
+  respond: 'Answer a signal',
   nextTarget: 'Target ahead',
   nearestHostile: 'Nearest hostile',
   camera: 'Cockpit or chase camera',
@@ -147,6 +153,8 @@ const PAD_SHIFT: readonly (readonly [number, readonly Action[]])[] = [
   [9, ['pause']],
   [11, ['freelook']],
   [12, ['altFire']],
+  [13, ['scan']],
+  [14, ['respond']],
   [15, ['nextTarget']],
 ];
 const PAD_NAMES =

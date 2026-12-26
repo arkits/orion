@@ -49,6 +49,9 @@ const tmp = new Vector3();
 const tmp2 = new Vector3();
 const tmp3 = new Vector3();
 const dq = new Quaternion();
+const axis = new Vector3();
+/** How far a turn drags the flight path along, as a share of how nimble the ship is. */
+const CARVE = 0.17;
 
 /** The flying part of any ship: position, motion, shields and hull. */
 export class Craft {
@@ -80,6 +83,8 @@ export class Craft {
   cruising = false;
   landed: Ground | null = null;
   dead = false;
+  /** Share of the turning help this ship gets; other pilots have less than the player. */
+  carving = 1;
 
   constructor(
     readonly model: ShipModel,
@@ -115,6 +120,19 @@ export class Craft {
     if (rest <= 0) return false;
     this.hull = Math.max(0, this.hull - rest);
     return true;
+  }
+
+  /**
+   * Swings the velocity towards where it is wanted, keeping its length. Side
+   * thrust alone takes a boosting ship tens of kilometres to turn round.
+   */
+  private carve(want: Vector3, dt: number): void {
+    if (want.lengthSq() < 100 || this.vel.lengthSq() < 100) return;
+    const angle = this.vel.angleTo(want);
+    // Flying backwards is braking, not turning.
+    if (angle < 1e-4 || angle > 2) return;
+    axis.crossVectors(this.vel, want).normalize();
+    this.vel.applyAxisAngle(axis, Math.min(angle, this.perf.agility * CARVE * this.carving * dt));
   }
 
   /** `limit` is the cruise ceiling for this place, `gravity` in m/s2 along `down`. */
@@ -189,6 +207,7 @@ export class Craft {
     } else {
       const side = perf.speed * 0.55;
       tmp.set(c.x * side, c.y * side, -(boost ? 1 : c.throttle) * top).applyQuaternion(this.rot);
+      this.carve(tmp, dt);
       tmp.sub(this.vel).applyQuaternion(dq.copy(this.rot).invert());
       const push = accel * dt;
       const strafe = perf.strafe * (boost ? 1.6 : 1.25) * dt;

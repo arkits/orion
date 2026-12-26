@@ -70,6 +70,22 @@ export const TUTORIAL: Step[] = [
     done: (g) => g.sold > 0,
   },
   {
+    title: 'Mine from the ship',
+    text: 'Fold to the marked asteroid field. Take the mining laser with {tool}, scan with {scan}, then hold {fire} on a rock and let go in the green band.',
+    reward: 900,
+    nav: (g) =>
+      g.mode === 'seat' && !g.craft.landed && !g.fields.field
+        ? ((g.system.fields[0] &&
+            (g.system.fields.find((f) => f.id === 'sol/f-lagrange')?.id ??
+              g.system.fields[0].id)) ??
+          null)
+        : null,
+    done: (g) =>
+      (!!g.fields.field && g.pickups.some((p) => p.kind === 'ore')) ||
+      g.profile.visited.length > 1 ||
+      !g.system.fields.length,
+  },
+  {
     title: 'Leave home',
     text: 'Open the map with {map}, zoom out to the galaxy, pick a star and jump.',
     reward: 1500,

@@ -16,7 +16,19 @@ import {
 import { approach, clamp, damp, smoothstep } from '../core/math.ts';
 import { EFFECTS_LAYER } from '../render/pipeline.ts';
 import { shelter, type Models, type ShipSidecar } from './assets.ts';
+import { SHIPS } from './data.ts';
 import { Pilot } from './pilot.ts';
+
+/** Ships the player can own have an inside; the rest are only ever seen from outside. */
+export type ShipLook =
+  | 'mintaka'
+  | 'alnitak'
+  | 'alnilam'
+  | 'raider'
+  | 'warden'
+  | 'shuttle'
+  | 'prospector'
+  | 'freighter';
 
 const UP = new Vector3(0, 1, 0);
 let plumeGeometry: BufferGeometry | null = null;
@@ -165,7 +177,7 @@ export class ShipModel {
 
   constructor(
     models: Models,
-    readonly id: 'mintaka' | 'alnitak' | 'alnilam' | 'raider',
+    readonly id: ShipLook,
     plume: [number, number, number] = [0.45, 0.75, 1],
   ) {
     this.sidecar = models.ships[id]!;
@@ -201,7 +213,7 @@ export class ShipModel {
     }
 
     this.tips = wingTips(models, id);
-    if (id !== 'raider') {
+    if (id in SHIPS) {
       this.pilot = new Pilot(models, 'pilot', true);
       this.pilot.sit(id);
       this.root.add(this.pilot.root);
@@ -279,7 +291,6 @@ export class ShipModel {
     }
   }
 
-  /** Opens doors near a point in ship space, or all of them shut with null. */
   /** Slides doors for whoever stands at them; true when one begins to move. */
   openDoors(near: Vector3 | null, dt: number): boolean {
     let moved = false;
@@ -296,7 +307,7 @@ export class ShipModel {
   }
 
   update(s: ShipVisualState): void {
-    const near = s.distance < 420;
+    const near = s.distance < Math.max(420, this.radius * 9);
     this.full.visible = near || !this.lod;
     if (this.lod) this.lod.visible = !near;
     if (this.interior) this.interior.visible = s.distance < 60;
@@ -341,7 +352,7 @@ export class ShipModel {
       u.uTime!.value = s.time % 100;
       u.uGain!.value = 15 * s.lamp;
       p.mesh.scale.set(p.size, p.length * (0.2 + next), p.size);
-      p.mesh.visible = next > 0.02 && s.distance < 6000;
+      p.mesh.visible = next > 0.02 && s.distance < Math.max(6000, this.radius * 200);
     }
   }
 

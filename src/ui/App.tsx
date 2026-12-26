@@ -8,6 +8,7 @@ import { loadProfile } from '../game/save.ts';
 import { Belt, Shell, useClicks } from './bits.tsx';
 import { Journal } from './Journal.tsx';
 import { MapPanel } from './MapPanel.tsx';
+import { Debrief, Missions } from './Missions.tsx';
 import { PortPanel } from './Port.tsx';
 import { Sequencer } from './Sequencer.tsx';
 import { Controls, SettingsPanel } from './Settings.tsx';
@@ -56,6 +57,8 @@ export function App({ game }: { game: Game | null }) {
     <>
       {screen === 'menu' && !panel ? <MainMenu game={game} /> : null}
       {screen === 'dead' ? <Death game={game} /> : null}
+      {screen === 'debrief' && !panel ? <Debrief game={game} /> : null}
+      {panel === 'missions' ? <Missions game={game} onClose={close} /> : null}
       {panel === 'pause' ? <Pause game={game} /> : null}
       {panel === 'settings' ? <SettingsPanel game={game} onClose={close} /> : null}
       {panel === 'controls' ? (
@@ -184,6 +187,12 @@ function MainMenu({ game }: { game: Game }) {
               steps: saved ? 'x..x..x...x.....' : 'x...x...x...x...',
               run: () => setAsking(true),
             },
+            {
+              label: 'Missions',
+              note: 'Dogfight, ring run, mining shift',
+              steps: 'x.x...x.x.x...x.',
+              run: () => game.open('missions'),
+            },
             { label: 'Settings', steps: '..x...x...x...x.', run: () => game.open('settings') },
             { label: 'Controls', steps: 'x.xx.xx.x.xx.x.x', run: () => game.open('controls') },
             { label: 'Credits', steps: '....x.......x...', run: () => game.open('credits') },
@@ -205,12 +214,26 @@ function Pause({ game }: { game: Game }) {
         game={game}
         items={[
           { label: 'Resume', steps: 'x...x...x...x...', run: () => game.close() },
-          { label: 'Contracts', steps: 'x..x..x...x.....', run: () => game.open('journal') },
+          ...(game.sortie
+            ? [
+                {
+                  label: 'Restart mission',
+                  steps: 'x..x..x...x.....',
+                  run: () => void game.startSortie(game.sortie!.spec.id, game.sortie!.ship),
+                },
+              ]
+            : [
+                {
+                  label: 'Contracts',
+                  steps: 'x..x..x...x.....',
+                  run: () => game.open('journal'),
+                },
+              ]),
           { label: 'Settings', steps: '..x...x...x...x.', run: () => game.open('settings') },
           { label: 'Controls', steps: 'x.xx.xx.x.xx.x.x', run: () => game.open('controls') },
           {
             label: 'Main menu',
-            note: 'Your career is saved',
+            note: game.sortie ? 'Leaves the mission' : 'Your career is saved',
             steps: '....x.......x...',
             run: () => {
               game.quitToMenu();
@@ -277,7 +300,7 @@ function Credits({ onClose }: { onClose: () => void }) {
           <dd>Modelled in Blender by GPT 6.3 Astra.</dd>
           <dt>Music</dt>
           <dd>Synthesised from code written for this game.</dd>
-          <dt>Sound effects and ship voice</dt>
+          <dt>Sound effects and voices</dt>
           <dd>Generated with ElevenLabs, then cut and mixed for the game.</dd>
           <dt>Typefaces</dt>
           <dd>Saira by Omnibus-Type, SIL Open Font License.</dd>

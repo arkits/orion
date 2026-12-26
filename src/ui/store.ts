@@ -2,13 +2,14 @@ import { create } from 'zustand';
 import type { Settings } from '../settings.ts';
 import { loadSettings } from '../settings.ts';
 
-export type Screen = 'boot' | 'menu' | 'play' | 'dead';
+export type Screen = 'boot' | 'menu' | 'play' | 'dead' | 'debrief';
 export type Panel =
   | 'pause'
   | 'settings'
   | 'map'
   | 'port'
   | 'journal'
+  | 'missions'
   | 'credits'
   | 'controls'
   | null;

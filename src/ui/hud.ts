@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import type { Action } from '../core/input.ts';
 import { clamp, formatCredits, formatDistance, formatSpeed, saturate } from '../core/math.ts';
-import { Combat, DECOY_RANGE } from '../game/combat.ts';
+import { Combat, DECOY_RANGE, ROLE_NAMES } from '../game/combat.ts';
 import { ORE_COLORS, ORE_NAMES } from '../game/data.ts';
 import { DECOYS, type Game } from '../game/game.ts';
 import { cargoSpace, cargoUsed, freightUsed } from '../game/save.ts';
@@ -51,6 +51,8 @@ export class Hud {
     else this.foot();
     this.notices();
     this.objective();
+    this.banner();
+    this.caption();
     this.prompt();
     if (!game.input.locked && !game.input.onPad) this.clickHint();
   }
@@ -153,7 +155,8 @@ export class Hud {
     const high = 130 * this.u;
     const dodge = () => {
       if (Math.abs(q.x - cx) < 270 * this.u && q.y > low) q.y = low;
-      else if (this.game.tutorial && q.x < 470 * this.u && q.y < high) q.y = high;
+      else if ((this.game.tutorial || this.game.task) && q.x < 470 * this.u && q.y < high)
+        q.y = high;
       else return false;
       return true;
     };
@@ -325,6 +328,13 @@ export class Hud {
           : C.bone;
     c.fillRect(cx - barW / 2, base + 17 * u, barW * ship.boostCharge, thick);
 
+    if (g.skim > 0.08) {
+      display(c, 15 * u, 600, 'expanded');
+      c.globalAlpha = clamp(g.skim * 2, 0.3, 1);
+      const held = g.skimTime > 1 ? `  ${g.skimTime.toFixed(1)} s` : '';
+      this.text(`SKIM${held}`, cx, base - (g.masked ? 112 : 92) * u, C.ice, 'center');
+      c.globalAlpha = 1;
+    }
     this.shipState(44 * u, base);
     this.weapons(w - 44 * u, base);
     if (g.spoolKind) this.spool(cx, cy);
@@ -682,7 +692,31 @@ export class Hud {
     for (const n of g.combat.npcs) {
       const d = n.craft.pos.distanceTo(from);
       const hostile = n.stance === 'hostile';
-      if (!hostile && d > 3500 && n !== g.lock) continue;
+      if (!hostile && n !== g.lock) {
+        // Everyone else gets a small tag, and only while there is nothing better to look at.
+        if (d > 4500 || d < 60 || g.craft.landed || g.fold) continue;
+        const q = this.project(n.craft.pos, p);
+        if (q.z < 0 || !free(q.x, q.y)) continue;
+        labels.push({ x: q.x, y: q.y });
+        const friend = n.stance === 'friend';
+        const top =
+          q.y -
+          clamp(
+            (n.craft.radius / d / g.pipeline.pixelAngle) * (this.h / g.pipeline.height),
+            8 * u,
+            200 * u,
+          );
+        c.fillStyle = friend ? C.ice : C.dim;
+        c.beginPath();
+        c.moveTo(q.x - 4 * u, top - 9 * u);
+        c.lineTo(q.x + 4 * u, top - 9 * u);
+        c.lineTo(q.x, top - 3 * u);
+        c.fill();
+        small(c, 10.5 * u, 500);
+        const tag = n.role === 'wing' ? n.name : ROLE_NAMES[n.role];
+        this.text(tag, q.x, top - 14 * u, friend ? C.ice : C.dim, 'center');
+        continue;
+      }
       const q = this.project(n.craft.pos, p);
       const off = hostile || n === g.lock ? this.edge(q) : q.z < 0;
       if (off && !hostile && n !== g.lock) continue;
@@ -718,7 +752,8 @@ export class Hud {
       display(c, 17 * u);
       this.text(n.name, side, q.y - size + 12 * u, C.bone);
       small(c, 11 * u, 500);
-      this.text(formatDistance(d), side, q.y - size + 28 * u, C.dim);
+      const what = n.role === 'raider' ? '' : `${ROLE_NAMES[n.role]}   `;
+      this.text(what + formatDistance(d), side, q.y - size + 28 * u, C.dim);
       const bw = 92 * u;
       this.steps(side, q.y - size + 36 * u, bw, 5 * u, n.craft.shield / n.craft.maxShield, C.ice);
       this.steps(side, q.y - size + 44 * u, bw, 5 * u, n.craft.hull / n.craft.maxHull, C.bone);
@@ -756,7 +791,34 @@ export class Hud {
       }
     }
     if (g.threat) this.inbound(g.threat.pos);
+    this.ores(from);
+    for (const b of g.beacons) {
+      const q = this.project(b.at, p);
+      const col = b.tone === 'go' ? C.acid : b.tone === 'warn' ? C.red : C.dim;
+      const off = b.name ? this.edge(q) : q.z < 0;
+      if (off) {
+        if (b.name) this.arrow(q.x, q.y, col);
+        if (!b.name) continue;
+      } else {
+        c.strokeStyle = col;
+        c.lineWidth = (b.tone === 'go' ? 2.4 : 1.4) * u;
+        const s = (b.tone === 'go' ? 13 : 8) * u;
+        c.beginPath();
+        c.moveTo(q.x - s, q.y - s * 0.5);
+        c.lineTo(q.x, q.y + s * 0.5);
+        c.lineTo(q.x + s, q.y - s * 0.5);
+        c.stroke();
+      }
+      if (!b.name) continue;
+      const [tx, align] = this.beside(q.x);
+      display(c, 17 * u);
+      this.text(b.name, tx, q.y + 1 * u, C.bone, align);
+      small(c, 11 * u, 500);
+      this.text(formatDistance(b.at.distanceTo(from)), tx, q.y + 16 * u, C.dim, align);
+    }
     for (const item of g.pickups) {
+      // Loose ore finds its own way in.
+      if (item.kind === 'ore') continue;
       const q = this.project(item.pos, p);
       if (q.z < 0) continue;
       this.glyph('station', q.x, q.y, 5 * u, C.amber, false);
@@ -768,6 +830,29 @@ export class Hud {
         C.amber,
       );
     }
+  }
+
+  /** Rocks the scanner knows, in the colour of what is inside. */
+  private ores(from: Vector3): void {
+    const { c, u, game: g } = this;
+    if (g.combat.hostiles.length || g.fold) return;
+    const under = g.rig.seam?.key;
+    g.rocks.forEach((rock, i) => {
+      if (rock.key === under) return;
+      const q = this.project(rock.pos, p);
+      if (q.z < 0 || q.x < 0 || q.x > this.w || q.y < 0 || q.y > this.h) return;
+      const d = rock.pos.distanceTo(from) - rock.size;
+      const col = ORE_COLORS[rock.ore];
+      const near = d < 1500;
+      c.globalAlpha = near ? 1 : 0.6;
+      this.glyph('settlement', q.x, q.y, (near ? 7 : 5) * u, col, false);
+      if (i < 5 || rock.ore === 'exotic') {
+        small(c, 11 * u, 500);
+        this.text(`${ORE_NAMES[rock.ore]}  ${rock.left} units`, q.x + 12 * u, q.y, col);
+        this.text(formatDistance(Math.max(0, d)), q.x + 12 * u, q.y + 14 * u, C.dim);
+      }
+      c.globalAlpha = 1;
+    });
   }
 
   /** The missile coming in: where it is, how far, and what to press. */
@@ -979,9 +1064,83 @@ export class Hud {
     this.text(`${formatCredits(g.profile.credits)} cr`, w - 44 * u, 34 * u, C.dim, 'right');
   }
 
+  /** Top centre: the clock of whatever is being timed, or a signal waiting for an answer. */
+  private banner(): void {
+    const { c, u, w, game: g } = this;
+    const { task } = g;
+    const x = w / 2;
+    if (task?.clock) {
+      display(c, 46 * u);
+      this.text(task.clock, x, 58 * u, C.bone, 'center');
+    }
+    if (task?.tally) {
+      small(c, (task.clock ? 13.5 : 16) * u, 600);
+      this.text(task.tally, x, (task.clock ? 80 : 40) * u, C.bone, 'center');
+    }
+    const { offer } = g.signals;
+    if (!offer || g.mode !== 'seat') return;
+    const left = clamp((offer.until - g.time) / offer.life, 0, 1);
+    const age = offer.life - (offer.until - g.time);
+    const wide = 400 * u;
+    const y = 26 * u;
+    c.globalAlpha = Math.min(1, age * 5, (offer.until - g.time) * 2);
+    c.fillStyle = 'rgba(11,10,13,0.76)';
+    c.fillRect(x - wide / 2, y, wide, 88 * u);
+    // Three blips, like something calling.
+    for (let i = 0; i < 3; i++) {
+      c.fillStyle = Math.floor(g.time * 4) % 4 === i ? C.acid : C.faint;
+      c.fillRect(x - wide / 2 + (16 + i * 9) * u, y + 18 * u, 5 * u, 12 * u);
+    }
+    display(c, 22 * u);
+    c.textAlign = 'left';
+    c.fillStyle = C.acid;
+    c.fillText(offer.title, x - wide / 2 + 50 * u, y + 31 * u);
+    small(c, 11.5 * u, 500);
+    c.fillStyle = C.bone;
+    c.fillText(offer.text, x - wide / 2 + 16 * u, y + 53 * u);
+    const key = this.key('respond');
+    small(c, 12 * u, 600);
+    const kw = c.measureText(key).width + 12 * u;
+    c.fillStyle = C.acid;
+    c.fillRect(x - wide / 2 + 16 * u, y + 62 * u, kw, 18 * u);
+    c.fillStyle = C.ink;
+    c.fillText(key, x - wide / 2 + 22 * u, y + 75.5 * u);
+    c.fillStyle = C.dim;
+    c.fillText('Fold straight there', x - wide / 2 + 26 * u + kw, y + 75.5 * u);
+    c.fillStyle = C.acid;
+    c.fillRect(x - wide / 2, y + 86 * u, wide * left, 2 * u);
+    c.globalAlpha = 1;
+  }
+
+  /** What was just said on the radio. */
+  private caption(): void {
+    const { c, u, w, h, game: g } = this;
+    const { caption } = g.comms;
+    if (!caption) return;
+    const age = g.time - caption.at;
+    c.globalAlpha = clamp(Math.min(age * 8, (caption.life - age) * 3), 0, 1);
+    small(c, 14 * u, 600);
+    const gap = 12 * u;
+    const a = c.measureText(caption.who).width;
+    small(c, 14 * u, 500);
+    const b = c.measureText(caption.text).width;
+    const x = w / 2 - (a + gap + b) / 2;
+    const y = h - 168 * u;
+    c.fillStyle = 'rgba(11,10,13,0.66)';
+    c.fillRect(x - 12 * u, y - 19 * u, a + gap + b + 24 * u, 28 * u);
+    c.textAlign = 'left';
+    small(c, 14 * u, 600);
+    c.fillStyle = caption.tone === 'foe' ? C.pink : caption.tone === 'friend' ? C.ice : C.amber;
+    c.fillText(caption.who, x, y);
+    small(c, 14 * u, 500);
+    c.fillStyle = C.bone;
+    c.fillText(caption.text, x + a + gap, y);
+    c.globalAlpha = 1;
+  }
+
   private objective(): void {
     const { c, u, game: g } = this;
-    const step = g.tutorial;
+    const step = g.task ?? g.tutorial;
     const x = 44 * u;
     let y = 40 * u;
     if (step) {

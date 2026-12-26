@@ -336,10 +336,10 @@ const GROUPS: [string, Action[]][] = [
       'decouple',
     ],
   ],
-  ['Travel', ['cruise', 'fold', 'gear', 'autoland', 'map']],
+  ['Travel', ['cruise', 'fold', 'respond', 'gear', 'autoland', 'map']],
   [
     'Combat and mining',
-    ['fire', 'altFire', 'missile', 'decoy', 'tool', 'nextTarget', 'nearestHostile'],
+    ['fire', 'altFire', 'missile', 'decoy', 'tool', 'scan', 'nextTarget', 'nearestHostile'],
   ],
   ['Pilot', ['camera', 'freelook', 'lights', 'interact', 'leaveSeat', 'jump', 'journal', 'pause']],
 ];
@@ -363,7 +363,16 @@ function FullScreen() {
 
 const PAD_HELP: Action[] = [
   ...(['strafeUp', 'strafeDown', 'boost', 'stop', 'cruise', 'fold', 'autoland', 'gear'] as const),
-  ...(['fire', 'missile', 'decoy', 'tool', 'nearestHostile', 'nextTarget'] as const),
+  ...([
+    'fire',
+    'missile',
+    'decoy',
+    'tool',
+    'scan',
+    'respond',
+    'nearestHostile',
+    'nextTarget',
+  ] as const),
   ...(['interact', 'leaveSeat', 'camera', 'lights', 'map', 'journal', 'pause'] as const),
 ];
 

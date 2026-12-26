@@ -71,7 +71,19 @@ const NAMES = [
   'pilot',
   'pilot_lod',
 ] as const;
-export type ModelName = (typeof NAMES)[number];
+/** Other people's ships and the things found out there. The menu does not wait for them. */
+const LATE = [
+  'warden',
+  'warden_lod',
+  'shuttle',
+  'shuttle_lod',
+  'prospector',
+  'prospector_lod',
+  'freighter',
+  'freighter_lod',
+  'frontier',
+] as const;
+export type ModelName = (typeof NAMES)[number] | (typeof LATE)[number];
 
 /** Lights and bounce inside a closed space, where the sky must not reach. */
 export const indoor = {
@@ -108,7 +120,6 @@ export class Models {
 
   static async load(onProgress: (done: number) => void): Promise<Models> {
     const models = new Models();
-    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     let done = 0;
     const tick = () => onProgress(++done / (NAMES.length + 6));
     const json = async <T>(name: string) => {
@@ -120,11 +131,7 @@ export class Models {
     };
     await Promise.all([
       ...NAMES.map(async (name) => {
-        const { scene } = await loader.loadAsync(asset(`models/${name}.glb`));
-        scene.traverse((o) => {
-          if (o instanceof Mesh) prepare(o);
-        });
-        models.scenes.set(name, scene);
+        await models.fetch(name);
         tick();
       }),
       ...['mintaka', 'alnitak', 'alnilam', 'raider'].map(async (name) => {
@@ -134,6 +141,48 @@ export class Models {
       json<PilotSidecar>('pilot').then((p) => (models.pilot = p)),
     ]);
     return models;
+  }
+
+  private readonly loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  private late: Promise<void> | null = null;
+
+  private async fetch(name: ModelName): Promise<void> {
+    const { scene } = await this.loader.loadAsync(asset(`models/${name}.glb`));
+    scene.traverse((o) => {
+      if (o instanceof Mesh) prepare(o);
+    });
+    this.scenes.set(name, scene);
+  }
+
+  /** Brings in the rest. Each ship appears once all of it is there. */
+  loadRest(): Promise<void> {
+    this.late ??= (async () => {
+      const ships = ['warden', 'shuttle', 'prospector', 'freighter'] as const;
+      await Promise.all([
+        this.fetch('frontier'),
+        ...ships.map(async (name) => {
+          const [response] = await Promise.all([
+            fetch(asset(`models/${name}.json`)),
+            this.fetch(name),
+            this.fetch(`${name}_lod`),
+          ]);
+          if (!response.ok) throw new Error(`${name}.json: HTTP ${response.status}`);
+          const sidecar = (await response.json()) as ShipSidecar;
+          // Without gear they rest on their skids.
+          sidecar.groundY ??= sidecar.bounds.min[1];
+          this.ships[name] = sidecar;
+        }),
+      ]);
+    })().catch((error: unknown) => {
+      // The next one to need them tries again.
+      this.late = null;
+      throw error;
+    });
+    return this.late;
+  }
+
+  has(name: ModelName): boolean {
+    return this.scenes.has(name);
   }
 
   get(name: ModelName): Object3D {

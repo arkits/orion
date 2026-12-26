@@ -4,11 +4,13 @@ import index from './sprites.json' with { type: 'json' };
 
 export type Sound = keyof typeof index.sounds;
 export type Line = keyof typeof index.voice;
+export type Radio = keyof typeof index.radio;
 export type Loop = keyof typeof index.loops;
 
 type Span = [start: number, length: number];
 const SOUNDS = index.sounds as unknown as Record<Sound, Span[]>;
 const VOICE = index.voice as unknown as Record<Line, Span>;
+const RADIO = index.radio as unknown as Record<Radio, Span>;
 const LOOPS = index.loops as unknown as Record<Loop, Span>;
 
 export const INTERFACE = new Set<Sound>([
@@ -98,6 +100,7 @@ export class SoundEffects {
   private room!: ConvolverNode;
   private hull!: BiquadFilterNode;
   private voiceIn!: AudioNode;
+  private radioIn!: AudioNode;
   private playing = 0;
   private readonly last = new Map<Sound, number>();
   private readonly spoken = new Map<Line, number>();
@@ -162,6 +165,19 @@ export class SoundEffects {
     top.frequency.value = 7200;
     low.connect(mid).connect(top).connect(out.voice);
     this.voiceIn = low;
+    // Other people come over a radio: a narrow band, driven a little too hard.
+    const band = c.createBiquadFilter();
+    band.type = 'highpass';
+    band.frequency.value = 520;
+    const drive = c.createWaveShaper();
+    drive.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 3.2));
+    const cut = c.createBiquadFilter();
+    cut.type = 'lowpass';
+    cut.frequency.value = 3300;
+    const level = c.createGain();
+    level.gain.value = 0.62;
+    band.connect(drive).connect(cut).connect(level).connect(out.voice);
+    this.radioIn = band;
     this.start();
   }
 
@@ -303,12 +319,43 @@ export class SoundEffects {
     if (now - (this.spoken.get(line) ?? -99) < LINE_GAP) return;
     if (this.talking > now && (!urgent || this.talking - now > 1.6)) return;
     this.spoken.set(line, now);
-    const [at, length] = VOICE[line];
-    const start = Math.max(now + 0.05, this.talking + 0.1);
+    this.speak(c, bank, VOICE[line], this.voiceIn);
+  }
+
+  /** Someone on the radio, once the channel is free. */
+  radio(line: Radio, urgent = false): 'on' | 'busy' | 'off' {
+    const c = this.context;
+    const bank = this.bank;
+    if (!c || !bank || c.state !== 'running') return 'off';
+    if (this.talking - c.currentTime > (urgent ? 2.5 : 0.4)) return 'busy';
+    const { start, length } = this.speak(c, bank, RADIO[line], this.radioIn);
+    // Squelch: a breath of static on both ends.
+    for (const [when, long] of [
+      [start - 0.05, 0.07],
+      [start + length, 0.12],
+    ] as const) {
+      const noise = c.createBufferSource();
+      const data = c.createBuffer(1, Math.round(c.sampleRate * long), c.sampleRate);
+      const x = data.getChannelData(0);
+      for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * 0.12;
+      noise.buffer = data;
+      noise.connect(this.radioIn);
+      noise.start(Math.max(c.currentTime, when));
+    }
+    return 'on';
+  }
+
+  private speak(
+    c: AudioContext,
+    bank: Bank,
+    [at, length]: Span,
+    into: AudioNode,
+  ): { start: number; length: number } {
+    const start = Math.max(c.currentTime + 0.05, this.talking + 0.1);
     this.talking = start + length;
     const s = c.createBufferSource();
     s.buffer = bank.shots;
-    s.connect(this.voiceIn);
+    s.connect(into);
     s.start(start, at, length);
     for (const [g, low] of [
       [this.out.duck.gain, 0.5],
@@ -317,5 +364,6 @@ export class SoundEffects {
       g.setTargetAtTime(low, start, 0.05);
       g.setTargetAtTime(1, start + length, 0.25);
     }
+    return { start, length };
   }
 }

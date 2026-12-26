@@ -42,6 +42,8 @@ export class AsteroidFields {
   private readonly far: InstancedMesh[] = [];
   private cellKey = '';
   field: AsteroidField | null = null;
+  /** Spheres no rock may reach into, such as race gates. */
+  readonly keepOut: { at: Vector3; radius: number }[] = [];
   private readonly m = new Matrix4();
   private readonly s = new Vector3();
   private readonly p = new Vector3();
@@ -128,7 +130,10 @@ export class AsteroidFields {
             const key = `${f.id}:${x},${y},${z}:${i}`;
             const old = have.get(key);
             const rock = old ?? this.make(f, key, rng.int(1, 1e9), x, y, z);
-            if (rock.left > 0) this.rocks.push(rock);
+            const barred = this.keepOut.some(
+              (k) => k.at.distanceTo(rock.pos) < k.radius + rock.size,
+            );
+            if (rock.left > 0 && !barred) this.rocks.push(rock);
           }
         }
   }
@@ -136,7 +141,7 @@ export class AsteroidFields {
   private make(f: AsteroidField, key: string, seed: number, x: number, y: number, z: number): Rock {
     const rng = new Rng(seed);
     const size = rng.chance(0.08) ? rng.range(70, 190) : 6 + 42 * rng.next() ** 3;
-    const total = Math.round(3 + Math.sqrt(size) * rng.range(1.2, 2.6) * (0.6 + f.richness));
+    const full = Math.round(3 + Math.sqrt(size) * rng.range(1.2, 2.6) * (0.6 + f.richness));
     const roll = rng.next();
     const ore: OreKind =
       roll < 0.56
@@ -146,6 +151,8 @@ export class AsteroidFields {
           : roll < 0.985 - f.richness * 0.03
             ? 'crystal'
             : 'exotic';
+    // The scanner finds these from kilometres off, so they are rich but small.
+    const total = ore === 'exotic' ? Math.ceil(full * 0.45) : full;
     return {
       key,
       pos: new Vector3(
@@ -160,7 +167,7 @@ export class AsteroidFields {
       size,
       variant: rng.int(0, VARIANTS - 1),
       ore,
-      left: this.worked.get(key) ?? total,
+      left: Math.min(this.worked.get(key) ?? total, total),
       total,
     };
   }
@@ -174,6 +181,13 @@ export class AsteroidFields {
       if (t !== null && t < range && (!best || t < best.distance)) best = { rock, distance: t };
     }
     return best;
+  }
+
+  /** Rocks worth a prospector's time, closest first. */
+  around(p: Vector3, reach: number): Rock[] {
+    return this.rocks
+      .filter((r) => r.left > 0 && r.pos.distanceTo(p) - r.size < reach)
+      .sort((a, b) => a.pos.distanceToSquared(p) - b.pos.distanceToSquared(p));
   }
 
   collide(p: Vector3, radius: number): Vector3 | null {

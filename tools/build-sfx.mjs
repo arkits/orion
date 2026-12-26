@@ -192,7 +192,7 @@ function encode(x, file, rate) {
   console.log(file, (x.length / RATE).toFixed(1), 's');
 }
 
-const index = { sounds: {}, voice: {}, loops: {} };
+const index = { sounds: {}, voice: {}, radio: {}, loops: {} };
 
 const shots = [];
 for (const [name, s] of Object.entries(manifest.sounds))
@@ -206,6 +206,15 @@ if (said.length !== manifest.voice.lines.length)
 for (const [i, x] of said.entries()) {
   const to = (index.voice[manifest.voice.lines[i]] = []);
   shots.push({ to, x: scale(trim(x, 4), manifest.voice.level, 0.3), voice: true });
+}
+// Radio takes are cut by the word times that came with them.
+for (const { take, level, cuts } of manifest.radio) {
+  const x = decode(take);
+  for (const [name, [a, b]] of Object.entries(cuts)) {
+    const to = (index.radio[name] = []);
+    const line = trim(x.slice(Math.round(a * RATE), Math.round(b * RATE)), 6);
+    shots.push({ to, x: scale(line, level, 0.3), voice: true });
+  }
 }
 const effects = pack(
   shots.map((s) => s.x),

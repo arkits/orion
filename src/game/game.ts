@@ -1,5 +1,5 @@
 import { Mesh, Object3D, PointLight, Quaternion, SpotLight, Vector3 } from 'three';
-import type { Audio, Line, Sound } from '../audio/audio.ts';
+import type { Audio, Line, Radio, Sound } from '../audio/audio.ts';
 import { Input } from '../core/input.ts';
 import { clamp, damp, saturate, smoothstep } from '../core/math.ts';
 import { Catalog, SOL_ID, starDistance } from '../galaxy/catalog.ts';
@@ -20,15 +20,17 @@ import {
   UPGRADES,
   upgradePrice,
   type CommodityId,
+  type OreKind,
   type ShipId,
   type UpgradeId,
 } from './data.ts';
+import { Comms } from './comms.ts';
 import { portsOf, pushMarket, quote, type Mission, type Port } from './economy.ts';
 import { Effects } from './fx.ts';
 import { MiningRig, type Seam } from './mining.ts';
 import { foldArrival, navPoints, type NavPoint } from './nav.ts';
 import { Places, type Ground } from './places.ts';
-import { AsteroidFields, Scatter, hitSphere } from './rocks.ts';
+import { AsteroidFields, Scatter, hitSphere, type Rock } from './rocks.ts';
 import {
   activeShip,
   cargoSpace,
@@ -43,7 +45,11 @@ import {
   type OwnedShip,
   type Profile,
 } from './save.ts';
+import { Scenery, type Prop } from './scenery.ts';
 import { ShipModel } from './ship-model.ts';
+import { Signals, type Beacon, type Task } from './signals.ts';
+import { makeSortie, type Sortie, type SortieId } from './sorties.ts';
+import { Traffic } from './traffic.ts';
 import { Autoland, Fold, Jump } from './travel.ts';
 import { TUTORIAL } from './tutorial.ts';
 import { Walker } from './walker.ts';
@@ -63,6 +69,13 @@ export type Mode = 'menu' | 'seat' | 'foot' | 'dead';
 const LAMPS = 8;
 const FORWARD = new Vector3(0, 0, -1);
 const now = () => Date.now() / 1000;
+
+/** Something floating free that the tractor beam can bring in. */
+export type Loot = Pickup & { prop: Prop };
+
+/** Seconds a scan keeps rocks marked, and until the next one. */
+const SCAN_LASTS = 40;
+const SCAN_WAIT = 5;
 
 interface MapHandle {
   drag(dx: number, dy: number, pan: boolean): void;
@@ -98,7 +111,7 @@ export class Game {
   decoys = DECOYS;
   /** The missile closest to the ship, if one is chasing it. */
   threat: Missile | null = null;
-  private alarm = 0;
+  private beep = 0;
   private lastKill = -9;
   spool = 0;
   spoolKind: 'fold' | 'jump' | null = null;
@@ -109,11 +122,21 @@ export class Game {
   cruiseLimit = 0;
   masked = false;
   readonly rig = new MiningRig();
-  prompt: { key: 'interact' | 'leaveSeat'; text: string } | null = null;
+  prompt: { key: 'interact' | 'leaveSeat' | 'tool'; text: string } | null = null;
   notices: Notice[] = [];
   hitMarker = 0;
   hurt: { dir: Vector3; at: number }[] = [];
-  readonly pickups: (Pickup & { mesh: Object3D })[] = [];
+  readonly pickups: Loot[] = [];
+  /** How closely the ship is skimming something at speed, 0..1, and for how long. */
+  skim = 0;
+  skimTime = 0;
+  /** Game time the last scan was made. */
+  scanned = -99;
+  /** The mission being flown from the main menu, if any. */
+  sortie: Sortie | null = null;
+  /** Between places, with the screen dark. */
+  travelling = false;
+  private hopping = false;
   readonly eye = new Vector3();
   heatFx = 0;
   frameMs = 16;
@@ -128,6 +151,10 @@ export class Game {
   scatter!: Scatter;
   fx!: Effects;
   combat!: Combat;
+  scenery!: Scenery;
+  readonly comms: Comms;
+  readonly traffic = new Traffic(this);
+  readonly signals = new Signals(this);
   catalog!: Catalog;
   drawScreens: ((game: Game, dt: number) => void) | null = null;
   drawHud: ((game: Game, dt: number) => void) | null = null;
@@ -172,6 +199,7 @@ export class Game {
     readonly audio: Audio,
   ) {
     this.input = new Input(canvas, settings.bindings);
+    this.comms = new Comms(audio);
     this.input.onUnlock = () => {
       if (ui.get().screen === 'play' && !ui.get().panel) this.open('pause');
     };
@@ -207,6 +235,7 @@ export class Game {
     this.fields = new AsteroidFields(scene, models);
     this.scatter = new Scatter(scene, models);
     this.fx = new Effects(scene, noise);
+    this.scenery = new Scenery(scene);
     this.combat = new Combat(
       models,
       this.fx,
@@ -220,6 +249,7 @@ export class Game {
         launched: (at) => this.hear('missile', at, 5000, 0.8),
         boom: (at, size) => this.hear('boom', at, 9000, clamp(size / 7, 0.5, 1.3)),
         struck: () => {
+          if (this.sortie) this.sortie.hits++;
           this.hitMarker = 0.18;
           this.audio.play('hit', 0.5);
         },
@@ -238,6 +268,8 @@ export class Game {
     ui.set({ hasSave: !!saved });
     await this.enterMenu(saved);
     onProgress(1, 'Ready');
+    // The rest of the fleet can come while the player reads the menu.
+    void models.loadRest().catch(() => undefined);
   }
 
   private buildTool(): void {
@@ -271,7 +303,11 @@ export class Game {
 
   private enterSystem(star: StarRef): void {
     this.combat.clear();
+    this.traffic.reset();
+    this.signals.reset();
+    this.comms.clear();
     this.fields.reset();
+    this.fields.keepOut.length = 0;
     this.scatter.clear();
     this.clearPickups();
     const system = buildSystem(star, this.catalog.planetsOf(star));
@@ -286,7 +322,7 @@ export class Game {
   }
 
   private clearPickups(): void {
-    for (const p of this.pickups) p.mesh.removeFromParent();
+    for (const p of this.pickups) this.scenery.remove(p.prop);
     this.pickups.length = 0;
   }
 
@@ -393,6 +429,149 @@ export class Game {
     this.audio.music('menu');
   }
 
+  /** What stops a quick trip right now, or null. */
+  travelBlock(star: StarRef | null): string | null {
+    const c = this.craft;
+    if (this.sortie) return 'Finish the mission first';
+    if (c.dead || this.fold || this.jump || this.travelling) return 'Not now';
+    if (this.combat.hostiles.some((n) => n.craft.pos.distanceTo(c.pos) < 8000))
+      return 'Not with hostiles close by';
+    if (star && this.jumpCost(star) > this.ship.fuel) return 'Not enough fuel';
+    return null;
+  }
+
+  /** Skips the flight: docked at a port, or hanging above anything else. */
+  async fastTravel(star: StarRef | null, key: string | null): Promise<void> {
+    const why = this.travelBlock(star);
+    if (why) return this.notice(why, 'warn', 3);
+    this.travelling = true;
+    this.close();
+    this.spoolKind = null;
+    this.audio.play('fold', 0.9);
+    await sleep(40);
+    await this.fadeTo(1, 0.6);
+    this.paused = true;
+    try {
+      if (star) {
+        this.ship.fuel = Math.max(0, this.ship.fuel - this.jumpCost(star));
+        this.profile.stats.lightYears += starDistance(this.system.star.pos, star.pos);
+        this.enterSystem(star);
+        if (!this.profile.visited.includes(star.id)) this.profile.visited.push(star.id);
+        this.craft.pos.copy(arrivalPoint(this.system));
+      } else {
+        this.combat.clear();
+        this.traffic.reset();
+        this.signals.reset();
+        this.clearPickups();
+      }
+      this.fx.clear();
+      this.autoland = null;
+      this.destination = null;
+      this.port = null;
+      this.takeSeat(true);
+      const c = this.craft;
+      c.landed = null;
+      c.shedding = false;
+      const nav =
+        this.navs.find((n) => n.key === key) ??
+        (star ? this.navs.find((n) => n.kind === 'station') : undefined);
+      if (nav?.kind === 'station' || nav?.kind === 'settlement') {
+        await this.placeAtPort(nav.key);
+        const { body } = this.ground ?? {};
+        if (body && !this.profile.landedOn.includes(body.id)) this.profile.landedOn.push(body.id);
+      } else {
+        if (nav) {
+          const sun = this.system.stars[0]!.position;
+          const { at, look } = foldArrival(nav, c.pos, sun, this.places);
+          c.pos.copy(at);
+          c.rot.copy(lookAlong(look.clone().sub(at).normalize(), new Vector3(0, 1, 0)));
+          if (nav.body) await this.world.require(nav.body);
+          this.camera.copy(c.pos);
+          this.world.update(this.camera, 0);
+          this.ground = this.places.ground(c.pos);
+        } else this.placeAtEdge();
+        c.model.gearDown = false;
+        c.model.gear = 0;
+        c.vel.copy(c.forward).multiplyScalar(150);
+        this.controls.throttle = 0.4;
+      }
+      this.nav = null;
+      this.chaseRot.copy(c.rot);
+      await this.settleWorld(2600);
+      this.pipeline.resetExposure();
+      this.audio.play('arrive', 0.9);
+      const port = this.port as Port | null;
+      if (port) {
+        this.notice(`Docked at ${port.name}`, 'good');
+        this.deliver(port);
+      } else this.notice(`Arrived: ${nav?.name ?? this.system.star.name}`, 'info', 3);
+    } finally {
+      this.travelling = false;
+      this.paused = !!ui.get().panel;
+      this.save();
+      ui.touch();
+      void this.fadeTo(0, 1);
+    }
+  }
+
+  /** Flies a mission from the main menu, on a borrowed ship and a throwaway profile. */
+  async startSortie(id: SortieId, ship: ShipId): Promise<void> {
+    await this.fadeTo(1, 0.4);
+    ui.set({ screen: 'play', panel: null, behind: null });
+    this.paused = true;
+    this.input.enabled = false;
+    this.sortie?.clear();
+    const sol = this.catalog.byId(SOL_ID)!;
+    const p = newProfile('Pilot', SOL_ID, homePort(buildSystem(sol, [])).id);
+    p.ships = [newShip(ship)];
+    p.active = ship;
+    p.tutorial = TUTORIAL.length;
+    this.profile = p;
+    this.sortie = makeSortie(this, id, ship);
+    this.fold = this.jump = this.autoland = null;
+    this.spoolKind = null;
+    this.destination = null;
+    this.pipeline.look.push = 1;
+    this.pipeline.look.hurt = 0;
+    this.heatFx = 0;
+    this.enterSystem(sol);
+    this.buildCraft();
+    this.craft.model.gearDown = false;
+    this.craft.model.gear = 0;
+    this.fx.clear();
+    this.tool = 'guns';
+    this.decoys = DECOYS;
+    this.notices = [];
+    this.takeSeat(true);
+    await this.models.loadRest().catch(() => undefined);
+    try {
+      await this.sortie.setup();
+    } catch (error) {
+      this.sortie = null;
+      await this.enterMenu(loadProfile());
+      throw error;
+    }
+    const c = this.craft;
+    this.camera.copy(c.pos);
+    this.chaseRot.copy(c.rot);
+    this.world.update(this.camera, 0);
+    await this.settleWorld(3500);
+    this.pipeline.resetExposure();
+    this.paused = false;
+    this.input.clear();
+    this.input.enabled = true;
+    this.input.lock();
+    await this.fadeTo(0, 1);
+  }
+
+  private debrief(): void {
+    this.paused = true;
+    this.input.enabled = false;
+    this.input.unlock();
+    this.overlay = null;
+    ui.set({ screen: 'debrief', panel: null, behind: null });
+  }
+
   async start(fresh: boolean, callsign = 'Pilot'): Promise<void> {
     await this.fadeTo(1, 0.5);
     this.pipeline.look.push = 1;
@@ -468,6 +647,7 @@ export class Game {
     const p = this.profile;
     const c = this.craft;
     if (!p || !c || this.mode === 'menu' || c.dead || this.jump || this.fold) return;
+    if (this.sortie || this.travelling) return;
     const s = this.ship;
     s.hull = c.hull / c.maxHull;
     p.system = this.system.star.id;
@@ -523,7 +703,12 @@ export class Game {
   quitToMenu(): void {
     this.save();
     this.paused = false;
-    void this.enterMenu(this.profile);
+    // A mission never was part of the career, so the saved one comes back.
+    const career = this.sortie ? loadProfile() : this.profile;
+    this.sortie?.clear();
+    this.sortie = null;
+    this.pipeline.look.hurt = 0;
+    void this.enterMenu(career);
   }
 
   // ------------------------------------------------------------------ panels
@@ -658,7 +843,7 @@ export class Game {
     this.prompt = null;
     this.firing = false;
     if (this.mode === 'dead') {
-      if (this.time > this.respawnAt && ui.get().screen !== 'dead') {
+      if (!this.sortie && this.time > this.respawnAt && ui.get().screen !== 'dead') {
         ui.set({ screen: 'dead', panel: null });
         this.input.enabled = false;
         this.input.unlock();
@@ -679,7 +864,13 @@ export class Game {
       (p, r) => this.places.collide(p, r),
     );
     this.updatePickups(dt);
-    this.updateEncounters(dt);
+    this.traffic.update(dt);
+    this.signals.update(dt);
+    this.comms.update(this.time);
+    if (this.sortie) {
+      this.sortie.update(dt);
+      if (this.sortie.result && (this.sortie.hold -= dt) < 0) return this.debrief();
+    }
     this.placeCamera(dt);
     this.updateTutorial();
     this.updateAudio(dt);
@@ -773,6 +964,8 @@ export class Game {
       this.audio.play('click', 0.8);
       this.notice(this.tool === 'guns' ? 'Cannons' : 'Mining laser', 'info', 2);
     }
+    if (i.hit('scan')) this.scan();
+    if (i.hit('respond')) this.signals.respond();
     if (i.hit('cruise')) this.toggleCruise();
     if (i.hit('nextTarget')) this.targetAhead();
     if (i.hit('nearestHostile')) this.targetHostile();
@@ -878,6 +1071,102 @@ export class Game {
     this.shake = Math.max(this.shake, this.heatFx * 0.35, c.boosting * 0.1 + buffet);
     this.wake(dt);
     this.leaveTrails(air);
+    this.updateSkim(dt);
+  }
+
+  /** Speed close to something solid pays: it fills the boost back up. */
+  private updateSkim(dt: number): void {
+    const { craft: c, ground: g } = this;
+    const speed = c.vel.length();
+    let near = 0;
+    const pace = saturate((speed - c.perf.speed * 0.6) / (c.perf.speed * 0.4));
+    if (pace > 0 && !c.landed && !c.cruising && !this.autoland && this.mode === 'seat') {
+      if (g && g.kind !== 'hangar') near = 1 - (g.altitude - this.clearance()) / 110;
+      for (const r of this.fields.rocks) {
+        if (r.left <= 0) continue;
+        const gap = r.pos.distanceTo(c.pos) - r.size * 0.9 - c.radius * 0.6;
+        if (gap < 80) near = Math.max(near, 1 - gap / 80);
+      }
+      if (near <= 0 && this.places.collide(c.pos, c.radius * 0.55 + 45)) near = 0.7;
+      for (const n of this.combat.npcs)
+        if (n.craft.radius > 30 && n.craft.pos.distanceTo(c.pos) < n.craft.radius * 0.6 + 60)
+          near = Math.max(near, 0.7);
+    }
+    const want = saturate(near * 1.6) * pace;
+    this.skim += (want - this.skim) * damp(want > this.skim ? 9 : 3, dt);
+    if (this.skim < 0.08) {
+      if (this.skimTime > 4 && !this.sortie)
+        this.notice(`Skimmed for ${this.skimTime.toFixed(1)} s`, 'good', 3);
+      this.skimTime = 0;
+      return;
+    }
+    this.skimTime += dt;
+    c.boostCharge = Math.min(1, c.boostCharge + this.skim * 0.26 * dt);
+    if (c.boostCharge > 0.3) c.boostSpent = false;
+    this.shake = Math.max(this.shake, this.skim * 0.13);
+  }
+
+  /** Lights up the ore in every rock around the ship. */
+  scan(): void {
+    if (this.time - this.scanned < SCAN_WAIT) return;
+    if (!this.fields.field)
+      return this.notice('Nothing to scan: ore is in the asteroid fields', 'warn', 3);
+    this.scanned = this.time;
+    const c = this.craft;
+    this.audio.play('spool', 0.35);
+    this.audio.play('confirm', 0.7);
+    for (let i = 0; i < 3; i++)
+      this.fx.puff('ring', c.pos, c.vel, 30 + i * 40, 1.1 + i * 0.25, [0.5, 1, 0.9], 1.4, 14);
+    const seen = this.fields.around(c.pos, 6000);
+    const rare = seen.filter((r) => r.ore === 'exotic').length;
+    this.notice(
+      rare ? `${seen.length} rocks, ${rare} exotic` : `${seen.length} rocks in range`,
+      rare ? 'good' : 'info',
+      3,
+    );
+  }
+
+  /** Rocks worth pointing out, best first. More of them while a scan is fresh. */
+  get rocks(): Rock[] {
+    const fresh = this.time - this.scanned < SCAN_LASTS;
+    if (!this.fields.field || (this.tool !== 'laser' && !fresh)) return [];
+    const c = this.craft;
+    const list = this.fields.around(c.pos, fresh ? 6000 : 2200);
+    const near = list.slice(0, fresh ? 10 : 7);
+    if (fresh)
+      near.push(
+        ...list
+          .slice(10)
+          .filter((r) => r.ore === 'exotic')
+          .slice(0, 4),
+      );
+    return near;
+  }
+
+  /** Marks set by whatever is going on. */
+  get beacons(): Beacon[] {
+    return this.sortie ? this.sortie.beacons() : this.signals.beacons;
+  }
+  get task(): Task | null {
+    return this.sortie?.task ?? this.signals.scene?.task ?? null;
+  }
+
+  jolt(k: number): void {
+    this.shake = Math.max(this.shake, k);
+  }
+
+  /** Keeps a wingman at a place beside the player. */
+  formUp(n: Npc, offset: Vector3, dt: number): void {
+    const { craft: c } = this;
+    const m = n.craft;
+    const slot = c.toWorld(offset.clone());
+    const want = slot.sub(m.pos).multiplyScalar(0.9);
+    if (want.length() > 420) want.setLength(420);
+    m.vel.lerp(want.add(c.vel), damp(3, dt));
+    m.pos.addScaledVector(m.vel, dt);
+    m.rot.slerp(c.rot, damp(2.2, dt));
+    m.thrust += (c.thrust - m.thrust) * damp(3, dt);
+    m.boosting += (c.boosting - m.boosting) * damp(3, dt);
   }
 
   /** Wing-tip ribbons: vapour from hard turns and speed in air, ions under boost in space. */
@@ -1005,7 +1294,9 @@ export class Game {
         this.groundTint(g),
       );
     const push =
-      this.places.collide(c.pos, c.radius * 0.55) ?? this.fields.collide(c.pos, c.radius * 0.6);
+      this.places.collide(c.pos, c.radius * 0.55) ??
+      this.fields.collide(c.pos, c.radius * 0.6) ??
+      this.combat.bump(c.pos, c.radius * 0.5);
     if (push) {
       c.pos.add(push);
       const n = push.normalize();
@@ -1082,6 +1373,7 @@ export class Game {
         return;
       }
       c.landed = null;
+      if (g?.station) this.comms.say('clearOut', g.station.name, this.time, { gap: 90 });
       this.port = null;
       c.vel.copy(g?.up ?? c.up).multiplyScalar(7);
       c.pos.addScaledVector(g?.up ?? c.up, 0.15);
@@ -1109,6 +1401,7 @@ export class Game {
       const approach = new Vector3(...this.models.station.approach.pos);
       this.autoland = Autoland.station(dock, c, new Vector3(...pad), clear, approach);
       this.notice(`${dock.station.name} has your ship`, 'info');
+      this.comms.say('clearIn', dock.station.name, this.time, { gap: 90 });
       this.audio.play('confirm', 0.8);
       return;
     }
@@ -1171,6 +1464,31 @@ export class Game {
     return null;
   }
 
+  /** What stops a short fold to a signal, or null. */
+  hopBlock(): string | null {
+    const c = this.craft;
+    if (this.fold || this.jump) return 'Already folding';
+    if (c.landed) return 'Lift off first';
+    if (this.places.hangarAt(c.pos, 60)) return 'Clear the hangar first';
+    if (this.masked) return 'Drive masked: hostiles close by';
+    if (this.ground && this.ground.altitude < 1500) return 'Too low: climb above 1.5 km';
+    return null;
+  }
+
+  /** A quick fold to somewhere that is not on the map. */
+  hop(at: Vector3, name: string): void {
+    const c = this.craft;
+    this.spoolKind = null;
+    this.spool = 0;
+    this.autoland = null;
+    this.controls.cruise = false;
+    c.model.gearDown = false;
+    this.hopping = true;
+    const beyond = at.clone().multiplyScalar(2).sub(c.pos);
+    this.fold = new Fold(c, at, beyond, name, this.system, 5.5);
+    this.audio.play('fold', 1);
+  }
+
   jumpCost(star: StarRef): number {
     return starDistance(star.pos, this.system.star.pos) / this.jumpRange;
   }
@@ -1210,6 +1528,10 @@ export class Game {
     this.controls.throttle = 0.35;
     this.audio.play('arrive', 1);
     this.shake = 0.5;
+    if (this.hopping) {
+      this.hopping = false;
+      return this.signals.arrive();
+    }
     if (nav) this.notice(`Arrived: ${nav.name}`, 'info', 3);
     this.ambush(nav, long);
     this.save();
@@ -1234,7 +1556,7 @@ export class Game {
     if (n) this.spawnRaiders(n, wanted ? 1 + Math.min(3, wanted.kills! - 1) : undefined);
   }
 
-  spawnRaiders(n: number, level?: number): void {
+  spawnRaiders(n: number, level?: number, line?: Radio): void {
     const c = this.craft;
     this.encounter = this.time + 240;
     const lvl = level ?? clamp(Math.floor(this.profile.stats.kills / 6), 0, 5);
@@ -1245,8 +1567,15 @@ export class Game {
         .addScaledVector(c.forward, 2600 + i * 180)
         .addScaledVector(side, (i - n / 2) * 260)
         .addScaledVector(c.up, Math.random() * 400 - 100);
-      this.combat.spawnRaider(at, c.pos, lvl);
+      const raider = this.combat.spawnRaider(at, c.pos, lvl);
+      this.traffic.foldIn(raider, at, c.pos.clone().sub(at), 220);
+      if (line && !i) this.comms.say(line, raider.name, this.time + 1.5, { gap: 60 });
     }
+    this.alarm(n);
+  }
+
+  /** Tells the pilot about company and picks the nearest. */
+  alarm(n: number): void {
     this.notice(n > 1 ? `${n} raiders ahead` : 'Raider ahead', 'bad', 5);
     this.audio.say('hostile', true);
     this.targetHostile();
@@ -1379,14 +1708,14 @@ export class Game {
     this.threat = this.combat.inbound(c);
     if (this.threat) {
       const d = this.threat.pos.distanceTo(c.pos);
-      this.alarm -= dt;
-      if (this.alarm <= 0) {
+      this.beep -= dt;
+      if (this.beep <= 0) {
         this.audio.play('incoming', 0.75);
         // The beeps close up as it does.
-        this.alarm = clamp(d / 2600, 0.16, 0.9);
+        this.beep = clamp(d / 2600, 0.16, 0.9);
       }
       this.audio.say('missileInbound', true);
-    } else this.alarm = 0;
+    } else this.beep = 0;
     if (!i.hit('decoy') || c.landed) return;
     if (this.decoys < 1) return this.notice('Decoys reloading', 'warn', 1.6);
     this.decoys--;
@@ -1415,16 +1744,26 @@ export class Game {
         const end = at ?? nose.clone().addScaledVector(dir, 1500);
         this.beamFx(nose, end, !!at);
       }
+      if (trigger && at && hit) {
+        // The spot under the beam glows hotter as the charge builds.
+        const heat = this.rig.charge;
+        const size = 1.5 + heat * Math.min(9, 2 + hit.rock.size * 0.1);
+        this.fx.puff('glow', at, new Vector3(), size, 0.09, [1, 0.45 + heat * 0.3, 0.2], 3, 0.4);
+      }
       const power = spec.mining * upgradeFactor(ship, 'laser');
       const out = this.rig.update(trigger && !!hit, power, dt);
       if (out && hit) {
         this.fields.worked.set(hit.rock.key, hit.rock.left);
-        this.collectOre(out.ore, out.result, at!, Math.min(14, 3 + hit.rock.size * 0.12));
+        this.crack(hit.rock, out.ore, out.result, at!);
         if (out.result === 'burst') this.crash(clamp(26 - hit.distance * 0.02, 4, 26), at!);
       }
       return;
     }
     this.rig.aim(null, null, 0);
+    if (this.fields.field && !this.combat.hostiles.length && !trigger) {
+      const rock = this.fields.raycast(c.pos, dir, 1500);
+      if (rock) this.prompt = { key: 'tool', text: 'Mining laser' };
+    }
     this.firing = trigger && !c.overheated;
     if (this.firing && this.gunTimer <= 0) {
       const guns = c.model.anchors('gun_');
@@ -1440,6 +1779,7 @@ export class Game {
           aim = lead;
         }
       }
+      if (this.sortie) this.sortie.shots++;
       this.combat.fire(
         c,
         muzzle,
@@ -1485,6 +1825,86 @@ export class Game {
     if (hit && Math.random() < 0.7) this.fx.impact(to, new Vector3(), [1, 0.75, 0.3], 0.8);
   }
 
+  /** Ore torn out of an asteroid drifts free, and the tractor beam reels it in. */
+  private crack(
+    rock: Rock,
+    ore: [CommodityId, number][],
+    result: 'clean' | 'weak' | 'burst',
+    at: Vector3,
+  ): void {
+    const { fx, craft: c } = this;
+    const size = Math.min(14, 3 + rock.size * 0.12);
+    const out = at.clone().sub(rock.pos).normalize();
+    if (result === 'burst') this.collectOre([], result, at, size);
+    else {
+      fx.dust(at, out, size, 8, [0.3, 0.28, 0.26]);
+      const lit = ORE_LIGHT[rock.ore];
+      fx.puff('glow', at, new Vector3(), size * 2.4, 0.4, lit, 7, 0.6);
+      for (let i = 0; i < 14; i++) {
+        const v = out
+          .clone()
+          .multiplyScalar(20 + Math.random() * 60)
+          .add(jumble(60));
+        fx.puff('spark', at, v, 0.5, 0.9, lit, 9, -0.5, 0.6);
+      }
+      this.audio.play(result === 'clean' ? 'crack' : 'crackWeak', 0.9);
+    }
+    for (const [id, n] of ore)
+      for (let left = n; left > 0;) {
+        const units = Math.min(left, result === 'clean' ? 2 : 3);
+        left -= units;
+        const vel = out
+          .clone()
+          .multiplyScalar(18 + Math.random() * 22)
+          .add(jumble(26));
+        this.drop(at.clone().add(jumble(size)), vel, id, units, `chunk_${rock.ore}`, 90);
+      }
+    if (rock.left > 0 || !this.models.has('frontier')) return;
+    // Nothing left inside: the shell falls apart.
+    fx.explosion(rock.pos, new Vector3(), Math.min(16, rock.size * 0.35));
+    fx.dust(rock.pos, c.up, rock.size * 0.8, 16, [0.34, 0.31, 0.28]);
+    for (let i = 0; i < 12; i++) {
+      const from = jumble(rock.size * 0.7);
+      this.scenery.add(this.models.part('frontier', `shard_${i % 4}`), rock.pos.clone().add(from), {
+        vel: from.clone().multiplyScalar(0.25).add(jumble(6)),
+        spin: jumble(1.6),
+        life: 7 + Math.random() * 6,
+        scale: rock.size * (0.06 + Math.random() * 0.12),
+      });
+    }
+  }
+
+  /** Sets something loose for the player to pick up. */
+  drop(
+    pos: Vector3,
+    vel: Vector3,
+    commodity: CommodityId,
+    units: number,
+    look: 'crate' | 'pod' | `chunk_${OreKind}`,
+    life = 240,
+  ): Loot {
+    const fancy = look !== 'crate' && this.models.has('frontier');
+    const model = fancy
+      ? this.models.part('frontier', look)
+      : this.models.part('props', 'container');
+    const ore = look.startsWith('chunk');
+    const loot: Loot = {
+      pos: pos.clone(),
+      vel: vel.clone(),
+      kind: ore ? 'ore' : 'salvage',
+      commodity,
+      units,
+      life,
+      prop: this.scenery.add(model, pos, {
+        spin: jumble(1),
+        scale: ore ? 0.9 + units * 0.35 : 1,
+        gain: ore ? 1.8 : 1.4,
+      }),
+    };
+    this.pickups.push(loot);
+    return loot;
+  }
+
   private collectOre(
     ore: [CommodityId, number][],
     result: 'clean' | 'weak' | 'burst',
@@ -1514,7 +1934,7 @@ export class Game {
   }
 
   /** Plays a sound somewhere in the world: quieter, duller and to one side. */
-  private hear(sound: Sound, at: Vector3, range: number, gain = 1): void {
+  hear(sound: Sound, at: Vector3, range: number, gain = 1): void {
     const far = clamp(at.distanceTo(this.camera) / range, 0, 1);
     this.audio.play(sound, gain * (1 - far) ** 2, this.panTo(at), far);
   }
@@ -1541,10 +1961,12 @@ export class Game {
 
   private onKill(npc: Npc, mine: boolean): void {
     if (this.lock === npc) this.lock = null;
+    this.sortie?.killed(npc, mine);
     if (!mine || npc.stance !== 'hostile') return;
     this.lastKill = this.time;
     const p = this.profile;
     p.stats.kills++;
+    if (this.sortie) return this.audio.say('targetDestroyed');
     this.earn(npc.bounty);
     this.notice(`${npc.name} destroyed. Bounty ${npc.bounty} cr`, 'good', 5);
     this.audio.say('targetDestroyed');
@@ -1565,28 +1987,14 @@ export class Game {
       'synths',
     ];
     const n = 1 + Math.floor(Math.random() * 2);
-    for (let i = 0; i < n; i++) {
-      const mesh = this.models.part('props', 'container').clone(true);
-      this.pipeline.scene.add(mesh);
-      this.pickups.push({
-        pos: npc.craft.pos.clone(),
-        vel: npc.craft.vel
-          .clone()
-          .multiplyScalar(0.25)
-          .add(
-            new Vector3(
-              Math.random() - 0.5,
-              Math.random() - 0.5,
-              Math.random() - 0.5,
-            ).multiplyScalar(16),
-          ),
-        kind: 'salvage',
-        commodity: loot[Math.floor(Math.random() * loot.length)]!,
-        units: 1 + Math.floor(Math.random() * 3),
-        life: 240,
-        mesh,
-      });
-    }
+    for (let i = 0; i < n; i++)
+      this.drop(
+        npc.craft.pos,
+        npc.craft.vel.clone().multiplyScalar(0.25).add(jumble(8)),
+        loot[Math.floor(Math.random() * loot.length)]!,
+        1 + Math.floor(Math.random() * 3),
+        'crate',
+      );
     ui.touch();
   }
 
@@ -1597,54 +2005,47 @@ export class Game {
       p.vel.multiplyScalar(Math.exp(-0.35 * dt));
       const rel = c.pos.clone().sub(p.pos);
       const d = rel.length();
-      if (d < 320 && !c.dead) {
-        p.vel.lerp(rel.normalize().multiplyScalar(60 + c.vel.length()), damp(2, dt));
-        this.fx.beam(p.pos, c.pos, [0.05, 0.16, 0.18], 0.3);
+      const ore = p.kind === 'ore';
+      const age = 90 - p.life;
+      // Freshly cracked ore tumbles for a moment before the beam finds it.
+      if (!c.dead && d < (ore ? 1800 : 420) && (!ore || age > 0.7)) {
+        const pull = ore ? 160 + Math.min(420, age * 130) : 60;
+        p.vel.lerp(rel.normalize().multiplyScalar(pull).add(c.vel), damp(ore ? 2.6 : 2, dt));
+        this.fx.beam(p.pos, c.pos, ore ? [0.1, 0.13, 0.05] : [0.05, 0.16, 0.18], 0.3);
       }
       p.pos.addScaledVector(p.vel, dt);
-      p.mesh.position.copy(p.pos).sub(this.camera);
-      p.mesh.rotation.x += dt * 0.5;
-      p.mesh.rotation.y += dt * 0.3;
+      p.prop.pos.copy(p.pos);
       let gone = p.life < 0;
-      if (d < c.radius + 7 && !c.dead) {
+      if (d < c.radius + 7 + p.vel.distanceTo(c.vel) * dt && !c.dead) {
         gone = true;
         const id = p.commodity as CommodityId;
         const take = Math.min(holdFree(this.profile), p.units);
         if (take) {
           this.ship.cargo[id] = (this.ship.cargo[id] ?? 0) + take;
-          this.notice(`Salvaged ${take} ${COMMODITIES[id].name}`, 'good');
-          this.audio.play('pickup', 0.8);
+          if (ore) {
+            this.profile.stats.mined += take;
+            this.sortie?.mined(id, take);
+          }
+          this.gain(id, take);
+          this.audio.play('pickup', ore ? 0.5 : 0.8);
         } else this.notice('Hold is full', 'warn', 3);
       }
       if (gone) {
-        p.mesh.removeFromParent();
+        this.scenery.remove(p.prop);
         this.pickups.splice(this.pickups.indexOf(p), 1);
       }
     }
   }
 
-  /** Ships coming and going around stations. */
-  private updateEncounters(_dt: number): void {
-    const c = this.craft;
-    const home = this.places.stations.find((s) => s.station.position.distanceTo(c.pos) < 14000);
-    const traffic = this.combat.npcs.filter((n) => n.stance === 'traffic');
-    if (home && traffic.length < 3 && !this.fold && !this.jump) {
-      const w = (x: number, y: number, z: number) =>
-        this.places.fromStation(home, new Vector3(x, y, z));
-      const k = traffic.length;
-      const route = [
-        w(900 + k * 300, 260 + k * 90, -2400),
-        w(1500, 120 + k * 160, 900),
-        w(-1400 - k * 200, 300, 1300),
-        w(-900, 420 - k * 120, -2100 - k * 500),
-      ];
-      const n = this.combat.spawnTraffic((['alnilam', 'mintaka', 'alnitak'] as const)[k]!, route);
-      n.craft.pos.copy(route[k]!);
-      n.leg = (k + 1) % 4;
-    }
-    for (const n of this.combat.npcs)
-      if (n.craft.pos.distanceTo(c.pos) > (n.stance === 'traffic' ? 22000 : 60000))
-        this.combat.remove(n);
+  /** Says what came aboard, adding to the line already showing. */
+  private gain(id: CommodityId, units: number): void {
+    const { name } = COMMODITIES[id];
+    const old = this.notices.find((n) => n.text.endsWith(` ${name}`) && n.text[0] === '+');
+    if (old && this.time - old.at < 3) {
+      old.text = `+${Number(old.text.slice(1).split(' ')[0]) + units} ${name}`;
+      old.at = this.time - 0.2;
+    } else this.notice(`+${units} ${name}`, 'good', 3.5);
+    ui.touch();
   }
 
   // ----------------------------------------------------------------- on foot
@@ -1652,6 +2053,7 @@ export class Game {
   leaveSeat(): void {
     const c = this.craft;
     if (this.fold || this.jump) return;
+    if (this.sortie) return this.notice('Not during a mission', 'warn', 2);
     this.mode = 'foot';
     this.controls.cruise = false;
     this.controls.throttle = c.landed ? 0 : this.controls.throttle;
@@ -1828,6 +2230,7 @@ export class Game {
     this.profile.stats.deaths++;
     this.deathNote = why;
     this.chasePos.copy(this.camera);
+    this.sortie?.finish(false);
     this.save();
   }
   deathNote = '';
@@ -2126,6 +2529,8 @@ export class Game {
     this.fields.update(this.system.fields, camera, dt);
     this.scatter.update(world, camera);
 
+    this.combat.place(camera);
+    this.scenery.update(camera, dt, lamp);
     c.model.root.position.copy(c.pos).sub(camera);
     c.model.root.quaternion.copy(c.rot);
     c.model.manned = this.mode === 'seat' || this.mode === 'menu';
@@ -2374,6 +2779,17 @@ const lean = (v: number, half: number) => v / (half + Math.abs(v));
 
 /** The fastest cruise, a tenth of light speed: minutes between planets, not hours. */
 const CRUISE_TOP = 3e7;
+
+/** A random push of up to `r` along each axis. */
+const jumble = (r: number) =>
+  new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(r * 2);
+
+const ORE_LIGHT: Record<OreKind, [number, number, number]> = {
+  metal: [1, 0.6, 0.25],
+  ice: [0.5, 0.85, 1],
+  crystal: [0.75, 1, 0.2],
+  exotic: [1, 0.3, 0.85],
+};
 
 const gunColor = (id: ShipId): [number, number, number] =>
   id === 'mintaka' ? [3.2, 6, 1] : id === 'alnitak' ? [7, 1.4, 0.5] : [6.4, 3.4, 0.5];

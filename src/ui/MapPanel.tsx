@@ -260,7 +260,24 @@ function StarInfo({
               : 'Plot jump'}
         </button>
       )}
+      {here ? null : <Travel game={game} star={star} place={null} />}
     </aside>
+  );
+}
+
+/** Skips the flight. Says why when it cannot. */
+function Travel({ game, star, place }: { game: Game; star: StarRef | null; place: string | null }) {
+  const why = game.travelBlock(star);
+  const here = !star && !!place && game.port?.id === place && !!game.craft.landed;
+  return (
+    <button
+      type="button"
+      className="act quick"
+      disabled={!!why || here}
+      onClick={() => void game.fastTravel(star, place)}
+    >
+      {here ? 'You are here' : (why ?? 'Fast travel')}
+    </button>
   );
 }
 
@@ -337,6 +354,7 @@ function PlaceInfo({
           Set course
         </button>
       )}
+      <Travel game={game} star={d === null ? map.system.star : null} place={nav.key} />
     </aside>
   );
 }

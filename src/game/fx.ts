@@ -205,7 +205,12 @@ class Sprites {
       const t = p.age / p.life;
       const size = p.size * (1 + p.grow * (1 - (1 - t) ** 3));
       a.aPos!.setXYZW(i, p.pos.x - camera.x, p.pos.y - camera.y, p.pos.z - camera.z, size);
-      const fade = p.kind === 'smoke' ? Math.min(1, t * 8) * (1 - t) ** 1.3 : (1 - t) ** 1.5;
+      let fade = p.kind === 'smoke' ? Math.min(1, t * 8) * (1 - t) ** 1.3 : (1 - t) ** 1.5;
+      // A light the camera is inside would white out the whole screen.
+      if (p.kind === 'glow') {
+        const clear = Math.min(1, p.pos.distanceTo(camera) / (size * 2.5));
+        fade *= 0.03 + 0.97 * clear * clear;
+      }
       const g = p.gain;
       a.aColor!.setXYZW(i, p.color[0] * g, p.color[1] * g, p.color[2] * g, fade);
       a.aLook!.setXYZW(i, KIND[p.kind], t, p.seed, 0);
@@ -438,7 +443,7 @@ export class Effects {
   private readonly glow: Sprites;
   private readonly smoke: Sprites;
   private readonly beams = new Beams(1700);
-  private readonly trails = new Trails(28);
+  private readonly trails = new Trails(72);
   private readonly segments: {
     from: Vector3;
     to: Vector3;

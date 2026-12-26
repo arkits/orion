@@ -1,7 +1,7 @@
 import { asset } from '../core/fetch.ts';
-import { SoundEffects, type EngineState, type Line, type Sound } from './effects.ts';
+import { SoundEffects, type EngineState, type Line, type Radio, type Sound } from './effects.ts';
 
-export type { EngineState, Line, Sound };
+export type { EngineState, Line, Radio, Sound };
 
 export const BPM = 124;
 const BAR = (60 / BPM) * 4;
@@ -223,5 +223,9 @@ export class Audio {
 
   say(line: Line, urgent = false): void {
     this.effects.say(line, urgent);
+  }
+
+  radio(line: Radio, urgent = false): 'on' | 'busy' | 'off' {
+    return this.effects.radio(line, urgent);
   }
 }

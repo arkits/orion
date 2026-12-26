@@ -311,6 +311,55 @@
       "targetDestroyed"
     ]
   },
+  "radio": [
+    {
+      "take": "radio_wing.0",
+      "level": -15,
+      "cuts": {
+        "wingReady": [0.0, 1.95],
+        "wingEngage": [2.55, 4.95],
+        "wingKill": [5.62, 6.45],
+        "wingHit": [6.72, 8.35],
+        "wingBreak": [8.63, 10.3],
+        "wingGood": [10.63, 11.8],
+        "wingDown": [12.07, 14.4],
+        "wingClear": [14.92, 16.72]
+      }
+    },
+    {
+      "take": "radio_raider.0",
+      "level": -15,
+      "cuts": {
+        "foeHello": [0.08, 3.1],
+        "foeDrop": [4.06, 6.4],
+        "foeTaunt": [7.18, 9.5],
+        "foeDown": [9.98, 11.7],
+        "foeAce": [12.71, 15.0],
+        "foeRally": [15.76, 17.28]
+      }
+    },
+    {
+      "take": "radio_hauler.0",
+      "level": -15,
+      "cuts": {
+        "helpCall": [0.08, 4.85],
+        "helpLost": [5.49, 8.1],
+        "helpThanks": [8.79, 12.0],
+        "helloPilot": [12.77, 14.8]
+      }
+    },
+    {
+      "take": "radio_control.0",
+      "level": -15,
+      "cuts": {
+        "clearIn": [0.33, 2.65],
+        "clearOut": [3.38, 5.7],
+        "allShips": [6.6, 9.7],
+        "raceGo": [10.44, 12.7],
+        "raceWin": [13.4, 15.92]
+      }
+    }
+  ],
   "sources": {
     "gun_light.0": {
       "prompt": "Light sci-fi repeater cannon, one single shot, sharp crack with a punchy low thump, dry",
@@ -711,6 +760,22 @@
     "decoy.0": {
       "prompt": "Fighter jet releasing a burst of decoy flares, five quick muffled pops in fast succession, then a short magnesium fizz and hiss trailing off",
       "generation": "c5O5AZbav31DJ6ihN5PI"
+    },
+    "radio_wing.0": {
+      "prompt": "Wingman lines over the radio: ready, engage, splash one, hit, break, nice shooting, out, clear",
+      "generation": "2ERLe8ctRftmlE63iEDF"
+    },
+    "radio_raider.0": {
+      "prompt": "Raider lines over the radio: taunts, demands, going down, ace, rally",
+      "generation": "FhIgi6lDEFydGp2cPoKN"
+    },
+    "radio_hauler.0": {
+      "prompt": "Hauler pilot over the radio: mayday, losing hull, thanks, hello",
+      "generation": "G1f2jz99HBsDvBQSJZE1"
+    },
+    "radio_control.0": {
+      "prompt": "Traffic control over the radio: approach, departure, raiders reported, course live, clean run",
+      "generation": "nPXznl1rKBQ9isSQsSvg"
     }
   }
 }

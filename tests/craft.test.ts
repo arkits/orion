@@ -21,6 +21,30 @@ const fly = () => {
   return { craft, controls, run };
 };
 
+describe('turning', () => {
+  it('takes the flight path along at boost speed', () => {
+    const { craft, controls, run } = fly();
+    controls.throttle = 1;
+    controls.boost = true;
+    run(3);
+    const before = craft.vel.length();
+    craft.rot.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2);
+    run(2.5);
+    expect(craft.vel.angleTo(craft.forward)).toBeLessThan(0.1);
+    expect(craft.vel.length()).toBeGreaterThan(before * 0.95);
+  });
+
+  it('still brakes in a straight line when flying backwards', () => {
+    const { craft, controls, run } = fly();
+    craft.vel.set(0, 0, 200);
+    controls.throttle = 1;
+    let side = 0;
+    run(4, () => (side = Math.max(side, Math.abs(craft.vel.x) + Math.abs(craft.vel.y))));
+    expect(side).toBeLessThan(1);
+    expect(craft.vel.z).toBeLessThan(0);
+  });
+});
+
 describe('boost', () => {
   it('held past empty goes out once and stays out', () => {
     const { craft, controls, run } = fly();
